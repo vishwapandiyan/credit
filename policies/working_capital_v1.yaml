@@ -1,0 +1,30 @@
+policy_version: working_capital_v1
+facility: working_capital
+materiality:
+  unresolved_to_sales: "0.05"
+required_documents:
+  - bank_statement
+  - gst_return
+  - itr
+rules:
+  - id: min_dscr
+    description: Operating cash flow covers debt service at least 1.25 times.
+    metric: dscr_operating_cash_over_debt_service
+    formula_id: dscr_operating_cash_over_debt_service
+    operator: ">="
+    threshold: "1.25"
+    severity: fail
+  - id: min_current_ratio
+    description: Current assets cover current liabilities at least 1.20 times.
+    metric: current_ratio
+    formula_id: current_ratio
+    operator: ">="
+    threshold: "1.20"
+    severity: warning
+  - id: unresolved_mismatch
+    description: Unexplained bank credits stay within 5 percent of reported sales.
+    metric: unresolved_to_sales
+    formula_id: unresolved_ratio
+    operator: "<="
+    threshold: "0.05"
+    severity: exception

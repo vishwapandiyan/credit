@@ -1,0 +1,79 @@
+date,description,debit,credit,balance
+2024-04-01,Opening Balance,0,0,2500000
+2024-04-05,Customer Payment - ABC Ltd,0,850000,3350000
+2024-04-08,Supplier Payment - XYZ Traders,320000,0,3030000
+2024-04-12,Salary Payment,280000,0,2750000
+2024-04-15,Customer Payment - DEF Corp,0,620000,3370000
+2024-04-20,Rent Payment,50000,0,3320000
+2024-04-25,Utility Bills,28000,0,3292000
+2024-04-28,Customer Payment - GHI Ltd,0,450000,3742000
+2024-05-02,Supplier Payment - PQR Inc,380000,0,3362000
+2024-05-05,Customer Payment - JKL Enterprises,0,720000,4082000
+2024-05-10,Salary Payment,285000,0,3797000
+2024-05-15,Loan EMI Payment,45000,0,3752000
+2024-05-18,Customer Payment - MNO Ltd,0,580000,4332000
+2024-05-22,Supplier Payment - STU Traders,290000,0,4042000
+2024-05-28,Customer Payment - VWX Corp,0,390000,4432000
+2024-06-03,Supplier Payment - ABC Suppliers,410000,0,4022000
+2024-06-06,Customer Payment - Client A,0,920000,4942000
+2024-06-10,Salary Payment,290000,0,4652000
+2024-06-15,Rent Payment,50000,0,4602000
+2024-06-18,Customer Payment - Client B,0,540000,5142000
+2024-06-22,Supplier Payment - Vendor X,350000,0,4792000
+2024-06-28,Utility Bills,32000,0,4760000
+2024-07-02,Customer Payment - Enterprise C,0,880000,5640000
+2024-07-05,Supplier Payment - Wholesale Y,460000,0,5180000
+2024-07-10,Salary Payment,295000,0,4885000
+2024-07-15,Loan EMI Payment,45000,0,4840000
+2024-07-20,Customer Payment - Company D,0,670000,5510000
+2024-07-25,Supplier Payment - Trader Z,380000,0,5130000
+2024-08-01,Customer Payment - Firm E,0,940000,6070000
+2024-08-05,Supplier Payment - Distributor A,520000,0,5550000
+2024-08-10,Salary Payment,300000,0,5250000
+2024-08-15,Rent Payment,50000,0,5200000
+2024-08-18,Customer Payment - Business F,0,720000,5920000
+2024-08-22,Supplier Payment - Supplier B,410000,0,5510000
+2024-08-28,Customer Payment - Buyer G,0,560000,6070000
+2024-09-03,Supplier Payment - Vendor C,480000,0,5590000
+2024-09-06,Customer Payment - Client H,0,1020000,6610000
+2024-09-10,Salary Payment,305000,0,6305000
+2024-09-15,Loan EMI Payment,45000,0,6260000
+2024-09-20,Customer Payment - Enterprise I,0,780000,7040000
+2024-09-25,Supplier Payment - Wholesaler D,540000,0,6500000
+2024-10-02,Customer Payment - Company J,0,890000,7390000
+2024-10-05,Supplier Payment - Trader E,490000,0,6900000
+2024-10-10,Salary Payment,310000,0,6590000
+2024-10-15,Rent Payment,50000,0,6540000
+2024-10-18,Customer Payment - Firm K,0,650000,7190000
+2024-10-22,Utility Bills,35000,0,7155000
+2024-10-28,Customer Payment - Business L,0,580000,7735000
+2024-11-01,Supplier Payment - Distributor F,520000,0,7215000
+2024-11-05,Customer Payment - Buyer M,0,960000,8175000
+2024-11-10,Salary Payment,315000,0,7860000
+2024-11-15,Loan EMI Payment,45000,0,7815000
+2024-11-20,Customer Payment - Client N,0,740000,8555000
+2024-11-25,Supplier Payment - Vendor G,480000,0,8075000
+2024-12-02,Customer Payment - Enterprise O,0,1050000,9125000
+2024-12-05,Supplier Payment - Wholesaler H,560000,0,8565000
+2024-12-10,Salary Payment,320000,0,8245000
+2024-12-15,Rent Payment,50000,0,8195000
+2024-12-20,Customer Payment - Company P,0,820000,9015000
+2024-12-28,Customer Payment - Year End Settlement,0,485000,9500000
+2025-01-03,Supplier Payment - New Year Stock,580000,0,8920000
+2025-01-06,Customer Payment - Client Q,0,920000,9840000
+2025-01-10,Salary Payment,325000,0,9515000
+2025-01-15,Loan EMI Payment,45000,0,9470000
+2025-01-20,Customer Payment - Firm R,0,690000,10160000
+2025-01-25,Supplier Payment - Trader I,510000,0,9650000
+2025-02-02,Customer Payment - Business S,0,880000,10530000
+2025-02-05,Supplier Payment - Distributor J,540000,0,9990000
+2025-02-10,Salary Payment,330000,0,9660000
+2025-02-15,Rent Payment,50000,0,9610000
+2025-02-18,Customer Payment - Buyer T,0,760000,10370000
+2025-02-25,Supplier Payment - Vendor K,490000,0,9880000
+2025-03-03,Customer Payment - Enterprise U,0,950000,10830000
+2025-03-06,Supplier Payment - Wholesaler L,570000,0,10260000
+2025-03-10,Salary Payment,335000,0,9925000
+2025-03-15,Loan EMI Payment,45000,0,9880000
+2025-03-20,Customer Payment - Company V,0,810000,10690000
+2025-03-28,Quarter End Customer Payment,0,510000,11200000

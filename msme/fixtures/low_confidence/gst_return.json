@@ -1,0 +1,10 @@
+{
+  "document_type": "gst_return",
+  "entity_name": "Example Traders",
+  "period_start": "2024-01-01",
+  "period_end": "2024-03-31",
+  "fields": [
+    {"key": "sales", "value": "5000000", "page": 1, "confidence": 0.42, "row": 3},
+    {"key": "purchases", "value": "0", "page": 1, "confidence": 0.99, "row": 4}
+  ]
+}

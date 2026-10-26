@@ -1,0 +1,152 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# ENVIRONMENT VARIABLES
+# ═══════════════════════════════════════════════════════════════════════════════
+.env
+.env.local
+data/*.key
+data/.msme_auth_secret
+.env.*.local
+.env.*.example
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# VIRTUAL ENVIRONMENTS
+# ═══════════════════════════════════════════════════════════════════════════════
+venv/
+env/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PYTHON CACHE & BYTECODE
+# ═══════════════════════════════════════════════════════════════════════════════
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+develop-eggs/
+.installed.cfg
+*.egg-info
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# TYPE CHECKING & LINTING
+# ═══════════════════════════════════════════════════════════════════════════════
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pylint.d/
+.ruff_cache/
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# TESTING & TEST FILES
+# ═══════════════════════════════════════════════════════════════════════════════
+.pytest_cache/
+.tox/
+.hypothesis/
+test_*.py
+*_test.py
+tests/__pycache__/
+evals/__pycache__/
+*.coverage
+.coverage.*
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# TEMPORARY & RUNTIME FILES
+# ═══════════════════════════════════════════════════════════════════════════════
+temp_*.jpg
+temp_*.png
+tmp*.jpg
+tmp*.png
+tmp*.pdf
+audit_*.pdf
+audit_*.jpg
+audit_*.png
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+.~*
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# DATA & UPLOADS (RUNTIME GENERATED)
+# ═══════════════════════════════════════════════════════════════════════════════
+data/uploads/*
+data/sanctions/*
+data/nbfc.db
+mock_db.json
+*.db
+*.sqlite
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# IDE & EDITOR SPECIFIC
+# ═══════════════════════════════════════════════════════════════════════════════
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-workspace
+.vs/
+*.code-workspace
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# OS GENERATED FILES
+# ═══════════════════════════════════════════════════════════════════════════════
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.directory
+*.lnk
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# NODE & FRONTEND
+# ═══════════════════════════════════════════════════════════════════════════════
+node_modules/
+npm-debug.log
+yarn-error.log
+dist/
+build/
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# DOCUMENTATION & BUILD ARTIFACTS
+# ═══════════════════════════════════════════════════════════════════════════════
+.langgraph_api/
+.agent/
+.gemini/
+.gsd/
+adapters/
+docs/
+scripts/
+model_capabilities.yaml
+GSD-STYLE.md
+PROJECT_RULES.md
+CHANGELOG.md
+LICENSEStep
+FRONTEND_SPEC.md
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# GENERATED DOCUMENTATION & TEMP NOTES
+# ═══════════════════════════════════════════════════════════════════════════════
+# Avoid pushing personal scratch notes, but ALLOW architectural/setup markdown files
+AGENT_*.md
+OPTIONAL_*.md
+*_SUMMARY.md
+*_ANALYSIS.md
+*_FIXES.md
+temp_*.md
+todo.md
+notes.md

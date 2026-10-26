@@ -1,0 +1,11 @@
+{
+  "document_type": "financial_statement",
+  "entity_name": "Example Traders",
+  "period_start": "2024-01-01",
+  "period_end": "2024-03-31",
+  "fields": [
+    {"key": "operating_cash_flow", "value": "450000", "page": 1, "confidence": 0.9},
+    {"key": "debt_service", "value": "200000", "page": 1, "confidence": 0.9},
+    {"key": "revenue", "value": "5000000", "page": 1, "confidence": 0.95}
+  ]
+}

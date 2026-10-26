@@ -1,0 +1,135 @@
+{
+  "document_type": "gst_return",
+  "return_type": "GSTR-3B",
+  "gstin": "27ABCDE1234F1Z5",
+  "legal_name": "Vish Enterprises",
+  "trade_name": "Vish Trading Co",
+  "return_period": "042025",
+  "filing_date": "2025-05-20",
+  "financial_year": "2024-25",
+  "outward_supplies": {
+    "taxable_supplies": {
+      "intra_state": {
+        "taxable_value": 3200000,
+        "integrated_tax": 0,
+        "central_tax": 144000,
+        "state_tax": 144000,
+        "cess": 0
+      },
+      "inter_state": {
+        "taxable_value": 800000,
+        "integrated_tax": 144000,
+        "central_tax": 0,
+        "state_tax": 0,
+        "cess": 0
+      }
+    },
+    "zero_rated_supplies": {
+      "taxable_value": 0,
+      "integrated_tax": 0
+    },
+    "exempt_supplies": 50000,
+    "total_turnover": 4050000
+  },
+  "inward_supplies": {
+    "inputs": {
+      "intra_state": {
+        "taxable_value": 2100000,
+        "integrated_tax": 0,
+        "central_tax": 94500,
+        "state_tax": 94500,
+        "cess": 0
+      },
+      "inter_state": {
+        "taxable_value": 400000,
+        "integrated_tax": 72000,
+        "central_tax": 0,
+        "state_tax": 0,
+        "cess": 0
+      }
+    },
+    "capital_goods": {
+      "taxable_value": 0,
+      "integrated_tax": 0,
+      "central_tax": 0,
+      "state_tax": 0
+    },
+    "input_services": {
+      "intra_state": {
+        "taxable_value": 200000,
+        "integrated_tax": 0,
+        "central_tax": 18000,
+        "state_tax": 18000
+      },
+      "inter_state": {
+        "taxable_value": 100000,
+        "integrated_tax": 18000
+      }
+    }
+  },
+  "itc_claimed": {
+    "itc_on_inputs": {
+      "integrated_tax": 90000,
+      "central_tax": 112500,
+      "state_tax": 112500,
+      "cess": 0
+    },
+    "total_itc_claimed": {
+      "integrated_tax": 90000,
+      "central_tax": 112500,
+      "state_tax": 112500,
+      "cess": 0
+    }
+  },
+  "tax_payable": {
+    "integrated_tax": 54000,
+    "central_tax": 31500,
+    "state_tax": 31500,
+    "cess": 0,
+    "interest": 0,
+    "late_fee": 0,
+    "total": 117000
+  },
+  "tax_paid": {
+    "integrated_tax": 54000,
+    "central_tax": 31500,
+    "state_tax": 31500,
+    "cess": 0,
+    "interest": 0,
+    "late_fee": 0,
+    "total": 117000,
+    "payment_date": "2025-05-20",
+    "payment_mode": "Internet Banking"
+  },
+  "hsn_summary": [
+    {
+      "hsn_code": "6109",
+      "description": "T-shirts, singlets and other vests",
+      "uqc": "PCS",
+      "total_quantity": 5000,
+      "total_value": 2500000,
+      "taxable_value": 2500000,
+      "integrated_tax_amount": 0,
+      "central_tax_amount": 112500,
+      "state_tax_amount": 112500
+    },
+    {
+      "hsn_code": "6203",
+      "description": "Men's suits, ensembles, jackets",
+      "uqc": "PCS",
+      "total_quantity": 2000,
+      "total_value": 1500000,
+      "taxable_value": 1500000,
+      "integrated_tax_amount": 144000,
+      "central_tax_amount": 31500,
+      "state_tax_amount": 31500
+    }
+  ],
+  "status": "Filed",
+  "arn": "AA270525123456A",
+  "filing_status": {
+    "filed": true,
+    "filing_date": "2025-05-20",
+    "acknowledgement_number": "AA270525123456A"
+  }
+}

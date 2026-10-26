@@ -1,0 +1,17 @@
+{
+  "document_type": "debt_schedule",
+  "entity_name": "Example Traders",
+  "period_start": "2024-01-01",
+  "period_end": "2024-03-31",
+  "fields": [
+    {"key": "debt_service", "value": "200000", "page": 1, "confidence": 0.96}
+  ],
+  "obligations": [
+    {
+      "lender": "Sample Bank",
+      "installment": "90000",
+      "outstanding": "800000",
+      "period": "2024-01-01/2024-03-31"
+    }
+  ]
+}

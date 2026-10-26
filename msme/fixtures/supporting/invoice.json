@@ -1,0 +1,14 @@
+{
+  "document_type": "invoice",
+  "entity_name": "Example Traders",
+  "period_start": "2023-12-01",
+  "period_end": "2023-12-31",
+  "records": [
+    {
+      "date": "2023-12-20",
+      "amount": "250000",
+      "party": "North Buyer",
+      "reference": "INV-19"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "document_type": "receipt",
+  "entity_name": "Example Traders",
+  "period_start": "2024-01-01",
+  "period_end": "2024-03-31",
+  "records": [
+    {
+      "date": "2024-02-02",
+      "amount": "100000",
+      "party": "South Buyer",
+      "reference": "RCP-2"
+    }
+  ]
+}

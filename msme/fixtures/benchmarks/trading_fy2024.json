@@ -1,0 +1,13 @@
+{
+  "sourced": true,
+  "source": "Sample MSME benchmark file",
+  "method": "median of filed working-capital statements",
+  "sector": "trading",
+  "period": "FY2024",
+  "sample_size": 120,
+  "metrics": {
+    "current_ratio": "1.40",
+    "gross_margin": "0.2200"
+  },
+  "limitation": "Sample file for the desk. Not a live market feed."
+}

@@ -1,0 +1,90 @@
+{
+  "document_type": "itr",
+  "financial_year": "2024-25",
+  "assessment_year": "2025-26",
+  "taxpayer_name": "Vish Enterprises",
+  "pan": "ABCDE1234F",
+  "filing_date": "2025-07-25",
+  "return_type": "ITR-3",
+  "income_details": {
+    "gross_total_income": 12500000,
+    "business_income": {
+      "gross_receipts": 45000000,
+      "gross_profit": 13500000,
+      "net_profit": 12500000
+    },
+    "deductions": {
+      "section_80c": 150000,
+      "section_80d": 25000,
+      "total_deductions": 175000
+    },
+    "total_income": 12325000,
+    "tax_payable": 3285000,
+    "tax_paid": 3300000
+  },
+  "balance_sheet": {
+    "assets": {
+      "fixed_assets": {
+        "gross_block": 8500000,
+        "depreciation": 2500000,
+        "net_block": 6000000
+      },
+      "current_assets": {
+        "stock": 8500000,
+        "debtors": 12000000,
+        "cash_and_bank": 3500000,
+        "other_current_assets": 1000000,
+        "total": 25000000
+      },
+      "total_assets": 31000000
+    },
+    "liabilities": {
+      "capital": 15000000,
+      "reserves_and_surplus": 5000000,
+      "secured_loans": 6000000,
+      "unsecured_loans": 2000000,
+      "current_liabilities": {
+        "creditors": 2500000,
+        "other_liabilities": 500000,
+        "total": 3000000
+      },
+      "total_liabilities": 31000000
+    }
+  },
+  "profit_and_loss": {
+    "revenue": {
+      "sales": 45000000,
+      "other_income": 500000,
+      "total_revenue": 45500000
+    },
+    "expenses": {
+      "cost_of_goods_sold": 31500000,
+      "operating_expenses": {
+        "salaries": 3200000,
+        "rent": 600000,
+        "utilities": 300000,
+        "transportation": 400000,
+        "depreciation": 800000,
+        "other_expenses": 200000,
+        "total": 5500000
+      },
+      "interest_expense": 500000,
+      "total_expenses": 37500000
+    },
+    "profit_before_tax": 8000000,
+    "tax_expense": 2700000,
+    "net_profit": 5300000
+  },
+  "cash_flow_summary": {
+    "operating_cash_flow": 6800000,
+    "investing_cash_flow": -1500000,
+    "financing_cash_flow": -3000000,
+    "net_cash_flow": 2300000
+  },
+  "verification": {
+    "verified_by": "Chartered Accountant",
+    "ca_membership_no": "123456",
+    "verification_date": "2025-07-20",
+    "digital_signature": true
+  }
+}

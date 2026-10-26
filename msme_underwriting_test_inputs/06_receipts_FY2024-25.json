@@ -1,0 +1,68 @@
+{
+  "synthetic": true,
+  "entity_id": "SYN-MSME-001",
+  "currency": "INR",
+  "receipts": [
+    {
+      "receipt_id": "RCPT-001",
+      "date": "2024-04-10",
+      "invoice_id": "INV-2425-001",
+      "amount": 2360000,
+      "mode": "NEFT",
+      "bank_reference": "NEFT-APR-001"
+    },
+    {
+      "receipt_id": "RCPT-002",
+      "date": "2024-05-05",
+      "invoice_id": "INV-2425-002",
+      "amount": 3540000,
+      "mode": "NEFT",
+      "bank_reference": "NEFT-MAY-002"
+    },
+    {
+      "receipt_id": "RCPT-003",
+      "date": "2024-06-10",
+      "invoice_id": "INV-2425-003",
+      "amount": 2360000,
+      "mode": "NEFT",
+      "bank_reference": "NEFT-JUN-003"
+    },
+    {
+      "receipt_id": "RCPT-004",
+      "date": "2024-07-12",
+      "invoice_id": "INV-2425-004",
+      "amount": 3540000,
+      "mode": "NEFT",
+      "bank_reference": "NEFT-JUL-004"
+    },
+    {
+      "receipt_id": "RCPT-005",
+      "date": "2024-08-15",
+      "invoice_id": "INV-2425-005",
+      "amount": 1180000,
+      "mode": "UPI",
+      "bank_reference": "BATCH-AUG-01"
+    },
+    {
+      "receipt_id": "RCPT-006",
+      "date": "2024-05-21",
+      "invoice_id": "INV-2425-005",
+      "amount": 1180000,
+      "mode": "UPI",
+      "bank_reference": "BATCH-MAY-02"
+    }
+  ],
+  "totals": {
+    "receipt_total_inr": 14160000,
+    "invoice_total_inr": 14160000,
+    "difference_inr": 0
+  },
+  "unmatched_bank_credit_test_case": {
+    "bank_reference": "UNMATCHED-CR-001",
+    "amount_inr": 300000,
+    "date": "2024-06-18",
+    "expected_status": "unexplained_credit",
+    "linked_receipt_id": null,
+    "linked_invoice_id": null
+  }
+}
