@@ -175,19 +175,27 @@ def _extract_fields_from_nested_json(payload: dict, document_id: str, period_sta
         ],
         "fixed_assets": [
             "balance_sheet.assets.fixed_assets.net_block",
-            "balance_sheet.fixed_assets"
+            "balance_sheet.fixed_assets",
+            "balance_sheet.net_fixed_assets"
+        ],
+        "total_assets": [
+            "balance_sheet.assets.total",
+            "balance_sheet.total_assets"
         ],
         "inventory": [
             "balance_sheet.assets.current_assets.stock",
-            "balance_sheet.current_assets.inventory"
+            "balance_sheet.current_assets.inventory",
+            "balance_sheet.inventory"
         ],
         "receivables": [
             "balance_sheet.assets.current_assets.debtors",
-            "balance_sheet.current_assets.receivables"
+            "balance_sheet.current_assets.receivables",
+            "balance_sheet.trade_receivables"
         ],
         "cash": [
             "balance_sheet.assets.current_assets.cash_and_bank",
-            "balance_sheet.current_assets.cash"
+            "balance_sheet.current_assets.cash",
+            "balance_sheet.cash_and_bank"
         ],
         # Liabilities
         "current_liabilities": [
@@ -196,17 +204,20 @@ def _extract_fields_from_nested_json(payload: dict, document_id: str, period_sta
         ],
         "total_debt": [
             "balance_sheet.liabilities.total_debt",
-            "balance_sheet.total_liabilities"
+            "balance_sheet.total_liabilities",
+            "balance_sheet.total_debt"
         ],
         "payables": [
             "balance_sheet.liabilities.current_liabilities.creditors",
-            "balance_sheet.current_liabilities.payables"
+            "balance_sheet.current_liabilities.payables",
+            "balance_sheet.trade_payables"
         ],
         # Equity
         "equity": [
             "balance_sheet.liabilities.capital",
             "balance_sheet.equity",
-            "balance_sheet.shareholders_equity"
+            "balance_sheet.shareholders_equity",
+            "balance_sheet.net_worth"
         ],
         # Profit/Loss
         "gross_profit": [
@@ -234,7 +245,21 @@ def _extract_fields_from_nested_json(payload: dict, document_id: str, period_sta
         "cogs": [
             "profit_and_loss.cost_of_goods_sold",
             "trading_account.cogs"
-        ]
+        ],
+        # Cash flow / debt service — the figures a DSCR calculation actually
+        # needs. These were previously unmapped entirely, so any ITR-style
+        # file that supplies them under a "cash_flow_and_debt_service" block
+        # (rather than a flat "operating_cash_flow"/"debt_service" key) could
+        # never populate DSCR, regardless of how complete the source data was.
+        "operating_cash_flow": [
+            "cash_flow_and_debt_service.cash_accrual_available_for_debt_service",
+            "cash_flow_statement.operating_cash_flow",
+            "cash_flow_and_debt_service.operating_cash_flow"
+        ],
+        "debt_service": [
+            "cash_flow_and_debt_service.annual_debt_service",
+            "debt_schedule.annual_debt_service"
+        ],
     }
     
     # Extract fields using mappings
@@ -258,7 +283,54 @@ def _extract_fields_from_nested_json(payload: dict, document_id: str, period_sta
                     declared="verified"
                 )
             )
-    
+
+    # Computed fallbacks — only used when the source file has no single
+    # total/aggregate key for these but does have the underlying component
+    # line items (common in ITR-style balance sheets that itemise current
+    # assets/liabilities rather than pre-summing them). Never invents a
+    # number: every component used here was itself a real extracted value.
+    extracted_keys = {f["key"] for f in fields}
+
+    def _nested_number(*paths):
+        for path in paths:
+            value = _get_nested_value(payload, path)
+            if value is not None:
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    if "current_assets" not in extracted_keys:
+        components = [
+            _nested_number("balance_sheet.cash_and_bank"),
+            _nested_number("balance_sheet.trade_receivables"),
+            _nested_number("balance_sheet.inventory"),
+            _nested_number("balance_sheet.other_current_assets"),
+        ]
+        present = [c for c in components if c is not None]
+        if present:
+            fields.append(_field(document_id, "current_assets", str(sum(present)), 1, 0.9, "structured_json_sum", period, declared="verified"))
+
+    if "current_liabilities" not in extracted_keys:
+        components = [
+            _nested_number("balance_sheet.trade_payables"),
+            _nested_number("balance_sheet.current_borrowings"),
+            _nested_number("balance_sheet.other_liabilities"),
+        ]
+        present = [c for c in components if c is not None]
+        if present:
+            fields.append(_field(document_id, "current_liabilities", str(sum(present)), 1, 0.9, "structured_json_sum", period, declared="verified"))
+
+    if "total_debt" not in extracted_keys:
+        components = [
+            _nested_number("balance_sheet.term_debt"),
+            _nested_number("balance_sheet.current_borrowings"),
+        ]
+        present = [c for c in components if c is not None]
+        if present:
+            fields.append(_field(document_id, "total_debt", str(sum(present)), 1, 0.9, "structured_json_sum", period, declared="verified"))
+
     return fields
 
 
@@ -367,16 +439,21 @@ def parse_bank_csv(path: Path, document_id: str, period_start: str, period_end: 
     months = set()
     fields = []
     for index, row in enumerate(rows, start=2):
-        date = (row.get("date") or "")[:10]
+        # Different bank statement exports use different column names for the
+        # same data (date vs transaction_date, credit vs credit_inr, etc).
+        # Without this, a file using the second naming style would silently
+        # produce empty dates/amounts for every row — not a parse error, just
+        # 0% coverage and ₹0 totals with no indication anything went wrong.
+        date = (row.get("date") or row.get("transaction_date") or "")[:10]
         if len(date) >= 7:
             months.add(date[:7])
         transactions.append(
             {
                 "date": date,
-                "description": row.get("description") or "",
-                "credit": row.get("credit") or "0",
-                "debit": row.get("debit") or "0",
-                "balance": row.get("balance") or "",
+                "description": row.get("description") or row.get("narration") or row.get("counterparty") or "",
+                "credit": row.get("credit") or row.get("credit_inr") or "0",
+                "debit": row.get("debit") or row.get("debit_inr") or "0",
+                "balance": row.get("balance") or row.get("running_balance_inr") or "",
                 "row": index,
                 "document_id": document_id,
             }

@@ -61,6 +61,21 @@ def _pack(
     }
 
 
+def _missing_input_reason(inputs: dict) -> str:
+    """Name exactly which named input(s) are missing, instead of a generic
+    'missing input' that forces the officer to guess which field was never
+    extracted. `inputs` maps a human-readable key name to its parsed Decimal
+    (or None when that key had no usable value) — see each builder's inputs
+    dict for the names that appear here.
+    """
+    missing = [name for name, value in inputs.items() if value is None]
+    if not missing:
+        return "missing input"
+    if len(missing) == 1:
+        return f"missing input: {missing[0]}"
+    return f"missing inputs: {', '.join(missing)}"
+
+
 def _divide(
     formula_id: str,
     numerator: Any,
@@ -78,7 +93,7 @@ def _divide(
     inputs = {numerator_name: num, denominator_name: den}
     if num is None or den is None:
         return _pack(
-            formula_id, None, unit, inputs, period, "not_computable", "missing input", places, source_refs
+            formula_id, None, unit, inputs, period, "not_computable", _missing_input_reason(inputs), places, source_refs
         )
     if den == 0:
         return _pack(
@@ -166,12 +181,14 @@ def cash_conversion_cycle(inventory, receivables, payables, cogs, revenue, perio
     inv = inventory_days(inventory, cogs, period, source_refs)
     deb = debtor_days(receivables, revenue, period, source_refs)
     pay = payable_days(payables, cogs, period, source_refs)
-    parts = [inv, deb, pay]
-    if any(part["status"] != "verified" for part in parts):
+    parts = {"inventory_days": inv, "debtor_days": deb, "payable_days": pay}
+    failed = {name: part for name, part in parts.items() if part["status"] != "verified"}
+    if failed:
+        detail = "; ".join(f"{name} ({part.get('reason') or 'not computable'})" for name, part in failed.items())
         return _pack(
             "cash_conversion_cycle", None, "days",
             {"inventory_days": inv["value"], "debtor_days": deb["value"], "payable_days": pay["value"]},
-            period, "not_computable", "a component ratio is not computable", "0.01", source_refs,
+            period, "not_computable", f"component not computable: {detail}", "0.01", source_refs,
         )
     value = _decimal(inv["value"]) + _decimal(deb["value"]) - _decimal(pay["value"])
     return _pack(
@@ -203,9 +220,17 @@ def emi(principal, annual_rate, tenure_months, period=None, source_refs=None) ->
         "tenure_months": months,
     }
     if principal_d is None or rate_d is None or months <= 0:
+        missing = []
+        if principal_d is None:
+            missing.append("principal")
+        if rate_d is None:
+            missing.append("annual_rate")
+        if months <= 0:
+            missing.append("tenure_months")
+        reason = f"missing input: {', '.join(missing)}" if len(missing) == 1 else f"missing inputs: {', '.join(missing)}"
         return _pack(
             "emi_reducing_balance", None, "INR_per_month", inputs, period,
-            "not_computable", "missing input", "0.01", source_refs,
+            "not_computable", reason, "0.01", source_refs,
         )
     if rate_d < 0:
         return _pack(
@@ -232,7 +257,7 @@ def working_capital(current_assets, current_liabilities, period=None, source_ref
     inputs = {"current_assets": assets, "current_liabilities": liabilities}
     if assets is None or liabilities is None:
         return _pack(
-            "working_capital", None, "INR", inputs, period, "not_computable", "missing input", "0.01", source_refs
+            "working_capital", None, "INR", inputs, period, "not_computable", _missing_input_reason(inputs), "0.01", source_refs
         )
     return _pack(
         "working_capital", assets - liabilities, "INR", inputs, period, "verified", None, "0.01", source_refs
@@ -371,7 +396,7 @@ def capital_employed(equity, total_debt, period=None, source_refs=None) -> dict:
     debt = _decimal(total_debt)
     inputs = {"equity": equity_value, "total_debt": debt}
     if equity_value is None or debt is None:
-        return _pack("capital_employed", None, "INR", inputs, period, "not_computable", "missing input", "0.01", source_refs)
+        return _pack("capital_employed", None, "INR", inputs, period, "not_computable", _missing_input_reason(inputs), "0.01", source_refs)
     return _pack("capital_employed", equity_value + debt, "INR", inputs, period, "verified", None, "0.01", source_refs)
 
 
@@ -388,7 +413,7 @@ def net_debt(total_debt, cash, period=None, source_refs=None) -> dict:
     cash_value = _decimal(cash)
     inputs = {"total_debt": debt, "cash": cash_value}
     if debt is None or cash_value is None:
-        return _pack("net_debt", None, "INR", inputs, period, "not_computable", "missing input", "0.01", source_refs)
+        return _pack("net_debt", None, "INR", inputs, period, "not_computable", _missing_input_reason(inputs), "0.01", source_refs)
     return _pack("net_debt", debt - cash_value, "INR", inputs, period, "verified", None, "0.01", source_refs)
 
 
@@ -456,11 +481,14 @@ def gross_profit_to_assets(gross_profit, total_assets, period=None, source_refs=
 def operating_cycle(inventory, receivables, cogs, revenue, period=None, source_refs=None) -> dict:
     stock = inventory_days(inventory, cogs, period, source_refs)
     debtors = debtor_days(receivables, revenue, period, source_refs)
-    if stock["status"] != "verified" or debtors["status"] != "verified":
+    parts = {"inventory_days": stock, "debtor_days": debtors}
+    failed = {name: part for name, part in parts.items() if part["status"] != "verified"}
+    if failed:
+        detail = "; ".join(f"{name} ({part.get('reason') or 'not computable'})" for name, part in failed.items())
         return _pack(
             "operating_cycle", None, "days",
             {"inventory_days": stock["value"], "debtor_days": debtors["value"]},
-            period, "not_computable", "a component ratio is not computable", "0.01", source_refs,
+            period, "not_computable", f"component not computable: {detail}", "0.01", source_refs,
         )
     value = _decimal(stock["value"]) + _decimal(debtors["value"])
     return _pack(
@@ -477,7 +505,10 @@ def ebitda(ebit, depreciation, amortisation=None, period=None, source_refs=None)
     amort = _decimal(amortisation)
     inputs = {"ebit": earnings, "depreciation": worn, "amortisation": amort}
     if earnings is None or worn is None:
-        return _pack("ebitda", None, "INR", inputs, period, "not_computable", "missing input", "0.01", source_refs)
+        # amortisation is optional (handled separately below as "provisional"),
+        # so only ebit/depreciation should ever be named as truly missing here.
+        required = {"ebit": earnings, "depreciation": worn}
+        return _pack("ebitda", None, "INR", inputs, period, "not_computable", _missing_input_reason(required), "0.01", source_refs)
     if amort is None:
         return _pack(
             "ebitda", earnings + worn, "INR", inputs, period, "provisional",
@@ -499,10 +530,10 @@ def net_working_capital_to_total_assets(current_assets, current_liabilities, tot
     capital, assets, liabilities = _net_working_capital(current_assets, current_liabilities)
     total = _decimal(total_assets)
     if capital is None or total is None:
+        inputs = {"current_assets": assets, "current_liabilities": liabilities, "total_assets": total}
         return _pack(
-            "net_working_capital_to_total_assets", None, "ratio",
-            {"current_assets": assets, "current_liabilities": liabilities, "total_assets": total},
-            period, "not_computable", "missing input", "0.0001", source_refs,
+            "net_working_capital_to_total_assets", None, "ratio", inputs,
+            period, "not_computable", _missing_input_reason(inputs), "0.0001", source_refs,
         )
     return _divide(
         "net_working_capital_to_total_assets", capital, total, "ratio", period,
@@ -514,10 +545,10 @@ def working_capital_to_sales(current_assets, current_liabilities, revenue, perio
     capital, assets, liabilities = _net_working_capital(current_assets, current_liabilities)
     sales = _decimal(revenue)
     if capital is None or sales is None:
+        inputs = {"current_assets": assets, "current_liabilities": liabilities, "revenue": sales}
         return _pack(
-            "working_capital_to_sales", None, "ratio",
-            {"current_assets": assets, "current_liabilities": liabilities, "revenue": sales},
-            period, "not_computable", "missing input", "0.0001", source_refs,
+            "working_capital_to_sales", None, "ratio", inputs,
+            period, "not_computable", _missing_input_reason(inputs), "0.0001", source_refs,
         )
     return _divide(
         "working_capital_to_sales", capital, sales, "ratio", period,

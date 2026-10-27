@@ -154,10 +154,14 @@ class JsonCaseStore:
             {
                 "case_id": item["case_id"],
                 "business_name": item["business_name"],
+                "business_identifier": item.get("business_identifier") or "",
                 "status": item["status"],
                 "facility_type": item["facility_type"],
+                "requested_amount": item.get("requested_amount"),
+                "tenure_months": item.get("tenure_months"),
                 "policy_version": item["policy_version"],
                 "created_at": item["created_at"],
+                "decision": item.get("decision"),
             }
             for item in cases
         ]

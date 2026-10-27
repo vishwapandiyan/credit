@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Download, Info, X, Database,
@@ -56,6 +56,13 @@ interface Finding {
 interface PDFCAMViewerProps {
   caseId: string;
   caseData: any;
+  // Called with true the moment a finding becomes selected (whether from
+  // clicking a link inside the rendered PDF or from the list), and false
+  // when the panel returns to the findings list. The parent page uses this
+  // to collapse the Live Commentary sidebar so the evidence panel has real
+  // room instead of being squeezed against it. Optional findingId parameter
+  // passed when a specific finding is focused to enable metric blinking.
+  onFindingFocusChange?: (focused: boolean, findingId?: string) => void;
 }
 
 const CATEGORY_ICON: Record<string, any> = {
@@ -79,7 +86,7 @@ function statusBadgeClass(status: string | null | undefined): string {
   return 'bg-gray-100 text-gray-600';
 }
 
-export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
+export default function PDFCAMViewer({ caseId, caseData, onFindingFocusChange }: PDFCAMViewerProps) {
   const [numPages, setNumPages] = useState<number>(0);
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [scale, setScale] = useState<number>(1.0);
@@ -92,6 +99,10 @@ export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
   const [findingsError, setFindingsError] = useState<string>('');
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
   const [showEvidencePanel, setShowEvidencePanel] = useState(true);
+  // Briefly true right after a finding is selected from a PDF in-document
+  // link, so the matching list item can "blink" to draw the eye to it.
+  const [blinkFindingId, setBlinkFindingId] = useState<string | null>(null);
+  const pdfContentRef = useRef<HTMLDivElement>(null);
 
   const authHeaders = (): HeadersInit => {
     const token = sessionStorage.getItem('desk_token');
@@ -153,6 +164,42 @@ export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
 
     fetchFindings();
   }, [caseId]);
+
+  useEffect(() => {
+    onFindingFocusChange?.(selectedFinding != null, selectedFinding?.finding_id);
+  }, [selectedFinding, onFindingFocusChange]);
+
+  // Intercept clicks on the PDF's own internal links ("See calculation &
+  // evidence →", rendered by react-pdf's annotation layer as real <a
+  // href="#finding_id"> elements). By default PDF.js would just scroll the
+  // embedded PDF to its own appendix page; here we also select the matching
+  // finding in the side panel and flag it to blink, so clicking that link
+  // actually opens its explanation instead of only moving the PDF page.
+  useEffect(() => {
+    const container = pdfContentRef.current;
+    if (!container) return;
+
+    const handleClick = (event: MouseEvent) => {
+      const target = (event.target as HTMLElement)?.closest('a[href^="#"]');
+      if (!target) return;
+      const href = target.getAttribute('href') || '';
+      const findingId = href.slice(1);
+      const match = findings.find((f) => f.finding_id === findingId);
+      if (!match) return;
+      // Replace PDF.js's default behaviour (jump to the appendix page inside
+      // the embedded PDF) with opening the explanation in the side panel —
+      // that's the actual useful destination, not another page of the PDF.
+      event.preventDefault();
+      event.stopPropagation();
+      setShowEvidencePanel(true);
+      setSelectedFinding(match);
+      setBlinkFindingId(findingId);
+      window.setTimeout(() => setBlinkFindingId(null), 2800);
+    };
+
+    container.addEventListener('click', handleClick, true);
+    return () => container.removeEventListener('click', handleClick, true);
+  }, [findings]);
 
   const onDocumentLoadSuccess = ({ numPages }: { numPages: number }) => {
     setNumPages(numPages);
@@ -252,7 +299,7 @@ export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
         </div>
 
         {/* PDF Content */}
-        <div className="flex-1 overflow-auto bg-gray-100 p-4 rounded-b-lg">
+        <div ref={pdfContentRef} className="flex-1 overflow-auto bg-gray-100 p-4 rounded-b-lg">
           {loading && (
             <div className="flex items-center justify-center h-full">
               <div className="text-center">
@@ -351,7 +398,9 @@ export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
                     return (
                       <div
                         key={finding.finding_id}
-                        className="p-3 rounded-lg border border-gray-200 bg-gray-50 hover:bg-blue-50 transition-colors cursor-pointer"
+                        className={`p-3 rounded-lg border border-gray-200 bg-gray-50 hover:bg-blue-50 transition-colors cursor-pointer ${
+                          blinkFindingId === finding.finding_id ? 'animate-highlight-blink' : ''
+                        }`}
                         onClick={() => setSelectedFinding(finding)}
                       >
                         <div className="flex items-start gap-2 mb-2">
@@ -379,7 +428,11 @@ export default function PDFCAMViewer({ caseId, caseData }: PDFCAMViewerProps) {
 
               {selectedFinding && (
                 <div className="space-y-4">
-                  <div>
+                  <div
+                    className={`rounded-lg -m-1 p-1 ${
+                      blinkFindingId === selectedFinding.finding_id ? 'animate-highlight-blink' : ''
+                    }`}
+                  >
                     <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Finding</div>
                     <div className="text-sm text-gray-900">{selectedFinding.finding}</div>
                   </div>

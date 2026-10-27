@@ -26,6 +26,14 @@ interface CaseSummary {
   policy_version?: string;
   created_at?: string;
   updated_at?: string;
+  decision?: {
+    decision: 'approve' | 'reject' | 'further_review';
+    conditions?: string;
+    reason?: string;
+    sanctioned_amount?: number | null;
+    officer_id?: string;
+    at?: string;
+  } | null;
 }
 
 interface NewCaseForm {
@@ -86,25 +94,44 @@ function formatDate(dateString?: string) {
 }
 
 // Status Badge Component
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, decision }: { status: string; decision?: CaseSummary['decision'] }) {
   const getStatusConfig = (s: string) => {
-    const statusMap: Record<string, { bg: string; text: string; icon: any }> = {
+    const statusMap: Record<string, { bg: string; text: string; icon: any; label?: string }> = {
       'ready_for_review': { bg: 'bg-success/10 border-success/20', text: 'text-success', icon: CheckCircle2 },
       'needs_documents': { bg: 'bg-warning/10 border-warning/20', text: 'text-warning', icon: AlertCircle },
       'analyzing_with_warnings': { bg: 'bg-info/10 border-info/20', text: 'text-info', icon: Clock },
       'analysis_failed': { bg: 'bg-destructive/10 border-destructive/20', text: 'text-destructive', icon: AlertCircle },
       'policy_blocked': { bg: 'bg-destructive/10 border-destructive/20', text: 'text-destructive', icon: AlertCircle },
+      'decision_recorded': { bg: 'bg-success/10 border-success/20', text: 'text-success', icon: CheckCircle2, label: 'decision recorded' },
     };
     return statusMap[s] || { bg: 'bg-muted border-border', text: 'text-muted-foreground', icon: Clock };
   };
 
+  // When a decision has been recorded, the badge should reflect the actual outcome
+  // (approve/reject/further_review), not the generic "decision_recorded" status string.
+  if (status === 'decision_recorded' && decision?.decision) {
+    const outcomeMap: Record<string, { bg: string; text: string; icon: any; label: string }> = {
+      approve: { bg: 'bg-success/10 border-success/20', text: 'text-success', icon: CheckCircle2, label: 'approved' },
+      reject: { bg: 'bg-destructive/10 border-destructive/20', text: 'text-destructive', icon: AlertCircle, label: 'rejected' },
+      further_review: { bg: 'bg-warning/10 border-warning/20', text: 'text-warning', icon: Clock, label: 'further review' },
+    };
+    const config = outcomeMap[decision.decision] || getStatusConfig(status);
+    const Icon = config.icon;
+    return (
+      <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${config.bg} ${config.text}`}>
+        <Icon className="w-3.5 h-3.5" />
+        {config.label}
+      </div>
+    );
+  }
+
   const config = getStatusConfig(status);
   const Icon = config.icon;
-  
+
   return (
     <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${config.bg} ${config.text}`}>
       <Icon className="w-3.5 h-3.5" />
-      {status.replace(/_/g, ' ')}
+      {config.label || status.replace(/_/g, ' ')}
     </div>
   );
 }
@@ -378,6 +405,7 @@ export default function Dashboard({ onNavigateToAgentic }: { onNavigateToAgentic
                   <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Loan Amount</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tenure</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Status</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Sanctionable</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Created</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Actions</th>
                 </tr>
@@ -403,7 +431,16 @@ export default function Dashboard({ onNavigateToAgentic }: { onNavigateToAgentic
                       {caseItem.tenure_months || 12} months
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <StatusBadge status={caseItem.status} />
+                      <StatusBadge status={caseItem.status} decision={caseItem.decision} />
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      {caseItem.decision?.decision === 'approve' && caseItem.decision.sanctioned_amount != null ? (
+                        <span className="font-medium text-success">{rupees(String(caseItem.decision.sanctioned_amount))}</span>
+                      ) : caseItem.decision?.decision === 'reject' ? (
+                        <span className="text-destructive">₹0</span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                       {formatDate(caseItem.created_at)}

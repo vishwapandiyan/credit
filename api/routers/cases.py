@@ -173,10 +173,19 @@ def record_decision(case_id: str, payload: dict, request: Request):
     decision = payload.get("decision")
     if decision not in {"approve", "reject", "further_review"}:
         raise HTTPException(status_code=422, detail="decision must be approve, reject, or further_review")
+    sanctioned_amount = payload.get("sanctioned_amount")
+    if sanctioned_amount is not None:
+        try:
+            sanctioned_amount = float(sanctioned_amount)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="sanctioned_amount must be a number")
+        if sanctioned_amount < 0:
+            raise HTTPException(status_code=422, detail="sanctioned_amount cannot be negative")
     case["decision"] = {
         "decision": decision,
         "conditions": payload.get("conditions") or "",
         "reason": payload.get("reason") or "",
+        "sanctioned_amount": sanctioned_amount if decision == "approve" else None,
         "officer_id": actor,
         "at": now_iso(),
     }

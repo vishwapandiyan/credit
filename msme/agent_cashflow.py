@@ -14,6 +14,110 @@ from msme.store import new_id, now_iso
 from config import get_master_llm, llm_invoke_with_retry, normalize_llm_content
 
 
+async def _llm_estimate_dscr(dscr_result: dict, case: dict) -> dict | None:
+    """Last-resort DSCR estimate when the rule-based calculation could not
+    run because operating_cash_flow and/or debt_service were never extracted
+    from any document — NOT when bank statement coverage itself is
+    incomplete (that is a real data-quality gap an LLM cannot responsibly
+    paper over, since the underlying transaction history is known to be
+    partial).
+
+    This never replaces the rule-based not_computable DSCR. It is returned
+    as a separate dict tagged status="llm_estimated" for the caller to
+    attach alongside the real result, so the officer always sees both the
+    honest "not computable" outcome and, where the evidence supports it, a
+    clearly-labeled AI estimate with its reasoning.
+    """
+    reason = dscr_result.get("reason") or ""
+    if not reason.startswith("missing input"):
+        return None
+
+    available_fields = [
+        f for f in (case.get("fields") or [])
+        if f.get("status") in {"verified", "provisional", "extracted_zero"}
+    ]
+    bank_lines = []
+    for document in case.get("documents") or []:
+        if document.get("document_type") != "bank_statement":
+            continue
+        txns = document.get("transactions") or []
+        if not txns:
+            continue
+        total_credit = sum(float(t.get("credit") or 0) for t in txns)
+        total_debit = sum(float(t.get("debit") or 0) for t in txns)
+        months = len(document.get("months_present") or []) or 1
+        bank_lines.append(
+            f"- Bank statement ({document.get('file_name') or document.get('document_id')}): "
+            f"{len(txns)} transactions across {months} months, total credits ₹{total_credit:,.2f}, "
+            f"total debits ₹{total_debit:,.2f}"
+        )
+    if not available_fields and not bank_lines:
+        return None  # nothing real to ground an estimate in
+
+    fields_summary = "\n".join(f"- {f.get('key')}: {f.get('value')}" for f in available_fields[:40]) or "None."
+    bank_summary = "\n".join(bank_lines) or "None available."
+    missing_keys = reason.split(":", 1)[1].strip() if ":" in reason else "operating_cash_flow and/or debt_service"
+
+    llm = get_master_llm()
+    prompt = f"""You are a credit analyst for {case.get('business_name')}. DSCR (Debt Service Coverage Ratio = operating cash flow / debt service) could not be rule-computed because this field was never extracted from any document: {missing_keys}.
+
+Extracted fields on file:
+{fields_summary}
+
+Raw bank statement data on file:
+{bank_summary}
+
+Task: decide whether operating cash flow and/or debt service can be reasonably estimated from the data actually shown above (e.g. net bank credits/debits as a proxy for operating cash flow, or an EMI/loan installment visible elsewhere as a proxy for debt service). Do NOT invent figures unsupported by the data above.
+
+Respond in exactly this format, nothing else:
+ESTIMATE: <a single numeric DSCR value, or NONE if the data on file does not support a reasonable estimate>
+BASIS: <one sentence explaining exactly which figures above you used and how, or why no estimate is possible>"""
+
+    messages = [
+        SystemMessage(content="You are a careful credit analyst. You never report a number you cannot trace to real data you were given."),
+        HumanMessage(content=prompt),
+    ]
+    try:
+        response = await llm_invoke_with_retry(llm, messages)
+        text = normalize_llm_content(response)
+    except Exception as exc:
+        return {
+            **dscr_result,
+            "status": "llm_estimated",
+            "value": None,
+            "reason": f"LLM estimate unavailable: {exc.__class__.__name__}",
+        }
+
+    estimate_line = next((line for line in text.splitlines() if line.strip().upper().startswith("ESTIMATE:")), "")
+    basis_line = next((line for line in text.splitlines() if line.strip().upper().startswith("BASIS:")), "")
+    raw_value = estimate_line.split(":", 1)[1].strip() if ":" in estimate_line else ""
+    basis = basis_line.split(":", 1)[1].strip() if ":" in basis_line else text.strip()[:300]
+
+    if not raw_value or raw_value.upper() == "NONE":
+        return {
+            **dscr_result,
+            "status": "llm_estimated",
+            "value": None,
+            "reason": f"AI reviewed the available evidence and could not support a DSCR estimate: {basis}",
+        }
+    try:
+        cleaned = raw_value.replace(",", "").replace("₹", "").strip()
+        float(cleaned)
+    except ValueError:
+        return {
+            **dscr_result,
+            "status": "llm_estimated",
+            "value": None,
+            "reason": f"AI did not return a usable numeric estimate: {basis}",
+        }
+    return {
+        **dscr_result,
+        "status": "llm_estimated",
+        "value": cleaned,
+        "reason": f"AI-estimated DSCR from available evidence, not extracted or rule-computed: {basis}",
+    }
+
+
 def _coverage(case: dict) -> dict:
     """Assess how much of the expected bank-statement period is actually covered.
 
@@ -144,6 +248,16 @@ async def assess_cashflow(case: dict) -> dict:
     else:
         dscr_result = dscr(cash_value, debt_value, period, cash_refs + debt_refs)
 
+    # LLM estimation fallback — only attempted when DSCR is not_computable
+    # purely due to missing input (operating_cash_flow/debt_service never
+    # extracted), never when bank statement coverage itself is incomplete.
+    # Kept as a separate field so the rule-based `dscr` result is never
+    # overwritten or confused with an AI estimate.
+    dscr_llm_estimate = None
+    if dscr_result.get("status") == "not_computable":
+        print(f"  🤖 Cash Flow Agent: DSCR not rule-computable, attempting AI estimation...")
+        dscr_llm_estimate = await _llm_estimate_dscr(dscr_result, case)
+
     monthly: dict[str, dict] = {}
     credits = []
     balances = []
@@ -238,6 +352,7 @@ async def assess_cashflow(case: dict) -> dict:
         "inflow_variability": variability,
         "existing_obligations": obligations,
         "dscr": dscr_result,
+        "dscr_llm_estimate": dscr_llm_estimate,
         "scenarios": [requested] if coverage["complete"] else [],
         "emi_to_average_monthly_credits": _emi_comparison(requested, average, period, coverage["complete"]),
         "review_required": not coverage["complete"] or dscr_result["status"] != "verified",
