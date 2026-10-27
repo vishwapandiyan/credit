@@ -4,23 +4,24 @@ Design:
   - Renders directly from structured case data (financial metrics, policy
     checks, reconciliation findings, cashflow/DSCR, CAM recommendation) via
     msme.cam_explainability.build_explainable_findings(), not by re-parsing
-    the CAM markdown string. This lets every highlighted finding carry a
-    real reportlab internal PDF link.
-  - Important findings are rendered inside a bordered "highlight box" (a
-    one-cell Table with a border and light background) with a clickable
-    "Details ->" link. The link is a genuine PDF link annotation
-    (Paragraph `<a href="#finding-id">`) pointing at a named destination
-    (`<a name="finding-id"/>`) inside an "Evidence & Calculations Appendix"
-    later in the same document. This works in any PDF viewer that supports
-    internal links (Acrobat, Preview, Chrome, pdf.js/react-pdf with
-    renderAnnotationLayer enabled).
+    the CAM markdown string.
+  - The CAM PDF is a clean summary document only: facility details,
+    executive summary, key financial findings, reconciliation, cash flow,
+    DSCR, policy checklist, and the system recommendation. It intentionally
+    does NOT include an evidence/calculations appendix or any extra pages
+    of supporting detail — that full evidence (source document, page/row,
+    extracted value, confidence, and manual corrections where available) is
+    served separately via GET /cases/{case_id}/cam/findings and shown in a
+    side panel in the web UI (see frontend/src/components/EvidencePanel.tsx),
+    not inside this PDF. This keeps the memo short and keeps "see evidence"
+    from ever navigating into extra PDF pages.
   - Never invents a figure, formula, or explanation. Every number rendered
     here is read from the case's already-computed results; every
     explanation comes from msme.formula_registry, which is derived from the
     real formulas in utils/msme_calculations.py.
   - If the case has no structured results yet (e.g. analysis incomplete),
     falls back to a plain rendering of the CAM markdown so the PDF never
-    breaks, and a note explains why it's missing the interactive layout.
+    breaks, and a note explains why it's missing the structured layout.
 """
 
 from __future__ import annotations
@@ -43,7 +44,6 @@ from reportlab.platypus import (
     TableStyle,
     HRFlowable,
     KeepTogether,
-    PageBreak,
 )
 
 # Theme colors, matching the application's existing BFSI blue/green palette
@@ -155,26 +155,6 @@ def _styles() -> dict:
             "CAMHighlightValue", parent=base["Normal"], fontSize=11, leading=14,
             textColor=COLOR_TEXT, fontName="Helvetica-Bold", spaceAfter=2,
         ),
-        "highlight_link": ParagraphStyle(
-            "CAMHighlightLink", parent=base["Normal"], fontSize=8, leading=11,
-            textColor=COLOR_PRIMARY, spaceAfter=0,
-        ),
-        "appendix_heading": ParagraphStyle(
-            "CAMAppendixHeading", parent=base["Heading3"], fontSize=11, leading=14,
-            textColor=COLOR_PRIMARY_DARK, spaceAfter=3, spaceBefore=4, fontName="Helvetica-Bold",
-        ),
-        "appendix_label": ParagraphStyle(
-            "CAMAppendixLabel", parent=base["Normal"], fontSize=8.5, leading=12,
-            textColor=COLOR_MUTED, fontName="Helvetica-Bold", spaceAfter=1,
-        ),
-        "appendix_body": ParagraphStyle(
-            "CAMAppendixBody", parent=base["Normal"], fontSize=9, leading=13,
-            textColor=COLOR_TEXT, spaceAfter=6,
-        ),
-        "back_link": ParagraphStyle(
-            "CAMBackLink", parent=base["Normal"], fontSize=8, leading=11,
-            textColor=COLOR_PRIMARY, spaceAfter=10,
-        ),
     }
 
 
@@ -188,9 +168,12 @@ def _status_color(status: str | None) -> HexColor:
     return COLOR_MUTED
 
 
-def _highlight_box(story: list, styles: dict, label: str, value_text: str, finding_id: str | None, status: str | None = None):
-    """A subtly bordered box for an important finding, with a real internal
-    PDF link to its full explanation in the appendix (if finding_id is set).
+def _highlight_box(story: list, styles: dict, label: str, value_text: str, status: str | None = None):
+    """A subtly bordered box for an important finding. The PDF itself stays
+    a clean summary — no in-document link to an appendix. Full evidence for
+    this figure (source document, page/row, confidence, corrections) is
+    available in the web UI's evidence side panel via the same finding_id,
+    not inside this PDF.
     """
     rows = [[Paragraph(_safe_text(label), styles["highlight_label"])]]
     value_color = _status_color(status)
@@ -198,10 +181,6 @@ def _highlight_box(story: list, styles: dict, label: str, value_text: str, findi
         "CAMHighlightValueColored", parent=styles["highlight_value"], textColor=value_color,
     )
     rows.append([Paragraph(_safe_text(value_text), value_style)])
-    if finding_id:
-        rows.append([Paragraph(
-            f'<a href="#{finding_id}">See calculation &amp; evidence &#8594;</a>', styles["highlight_link"]
-        )])
 
     table = Table(rows, colWidths=[6.6 * inch])
     table.setStyle(TableStyle([
@@ -223,79 +202,6 @@ def _plain_bullet(story: list, styles: dict, text: str):
 def _section_header(story: list, styles: dict, title: str):
     story.append(Paragraph(_safe_text(title), styles["section"]))
     story.append(HRFlowable(width="100%", thickness=0.75, color=COLOR_BORDER, spaceAfter=6))
-
-
-def _append_evidence_block(story: list, styles: dict, evidence: list[dict]):
-    if not evidence:
-        story.append(Paragraph("No resolvable source document reference was recorded.", styles["appendix_body"]))
-        return
-    for item in evidence:
-        doc_name = _safe_text(item.get("document_name") or "Unknown document")
-        doc_type = _safe_text(item.get("document_type") or "")
-        page = item.get("page")
-        row = item.get("row")
-        location_bits = []
-        if page is not None:
-            location_bits.append(f"page {page}")
-        if row is not None:
-            location_bits.append(f"row {row}")
-        location = f" ({', '.join(location_bits)})" if location_bits else ""
-        value = item.get("value")
-        value_text = f" - extracted value: {_safe_text(value)}" if value is not None else ""
-        story.append(Paragraph(
-            f"&bull; <b>{doc_name}</b> [{doc_type}]{location}{value_text}", styles["appendix_body"]
-        ))
-
-
-def _build_appendix_entry(story: list, styles: dict, finding: dict):
-    finding_id = finding["finding_id"]
-    # Named destination for internal PDF links to jump to.
-    story.append(Paragraph(f'<a name="{finding_id}"/>', styles["appendix_heading"]))
-    story.append(Paragraph(_safe_text(finding.get("label") or finding_id), styles["appendix_heading"]))
-
-    story.append(Paragraph("FINDING", styles["appendix_label"]))
-    story.append(Paragraph(_safe_text(finding.get("finding")), styles["appendix_body"]))
-
-    story.append(Paragraph("SOURCE EVIDENCE", styles["appendix_label"]))
-    _append_evidence_block(story, styles, finding.get("evidence") or [])
-
-    calc = finding.get("calculation") or {}
-    if calc.get("formula_text"):
-        story.append(Paragraph("CALCULATION", styles["appendix_label"]))
-        story.append(Paragraph(_safe_text(calc["formula_text"]), styles["appendix_body"]))
-
-    derivation = finding.get("derivation") or []
-    if derivation:
-        story.append(Paragraph("DERIVATION", styles["appendix_label"]))
-        for step in derivation:
-            story.append(Paragraph(f"&bull; {_safe_text(step)}", styles["appendix_body"]))
-
-    if finding.get("interpretation"):
-        story.append(Paragraph("INTERPRETATION", styles["appendix_label"]))
-        story.append(Paragraph(_safe_text(finding["interpretation"]), styles["appendix_body"]))
-
-    policy = finding.get("policy_connection")
-    if policy:
-        story.append(Paragraph("POLICY CONNECTION", styles["appendix_label"]))
-        story.append(Paragraph(
-            f"Rule <b>{_safe_text(policy.get('rule_id'))}</b>: {_safe_text(policy.get('description'))} "
-            f"(threshold {_safe_text(policy.get('operator'))} {_safe_text(policy.get('threshold'))}, "
-            f"severity {_safe_text(policy.get('severity'))}).",
-            styles["appendix_body"],
-        ))
-
-    if finding.get("next_action"):
-        story.append(Paragraph("NEXT ACTION", styles["appendix_label"]))
-        story.append(Paragraph(_safe_text(finding["next_action"]), styles["appendix_body"]))
-
-    limitations = finding.get("limitations") or []
-    if limitations:
-        story.append(Paragraph("LIMITATIONS", styles["appendix_label"]))
-        for item in limitations:
-            story.append(Paragraph(f"&bull; {_safe_text(item)}", styles["appendix_body"]))
-
-    story.append(Paragraph('<a href="#cam-top">&#8593; Back to memo</a>', styles["back_link"]))
-    story.append(HRFlowable(width="100%", thickness=0.5, color=COLOR_BORDER, spaceAfter=8))
 
 
 # ---------------------------------------------------------------------------
@@ -395,7 +301,6 @@ def generate_cam_pdf(case: dict) -> BytesIO:
     story: list = []
 
     # --- Header -------------------------------------------------------
-    story.append(Paragraph('<a name="cam-top"/>', styles["title"]))
     story.append(Paragraph(f"Credit Appraisal Memo - {_safe_text(case.get('business_name'))}", styles["title"]))
     story.append(Paragraph(
         f"Draft v{latest_cam.get('version')} | Policy {_safe_text(case.get('policy_version'))} | "
@@ -454,10 +359,7 @@ def generate_cam_pdf(case: dict) -> BytesIO:
             if calc.get("value") is not None
             else f"Not computable - {calc.get('status') or 'missing input'}"
         )
-        _highlight_box(
-            story, styles, finding.get("label") or formula_id, value_text,
-            finding["finding_id"], calc.get("status"),
-        )
+        _highlight_box(story, styles, finding.get("label") or formula_id, value_text, calc.get("status"))
     if not any_highlighted:
         story.append(Paragraph("No verified financial metrics are available for this period yet.", styles["body"]))
 
@@ -468,9 +370,9 @@ def generate_cam_pdf(case: dict) -> BytesIO:
             calc = finding["calculation"]
             value_text = (
                 f"Difference: {_fmt_inr(calc.get('value'))}" if calc.get("value") is not None
-                else "See appendix for detail"
+                else "Not computable from the current evidence"
             )
-            _highlight_box(story, styles, finding.get("label") or "Reconciliation finding", value_text, finding["finding_id"], calc.get("status"))
+            _highlight_box(story, styles, finding.get("label") or "Reconciliation finding", value_text, calc.get("status"))
 
     # --- Cash flow summary table ------------------------------------------
     monthly = cashflow.get("monthly") or []
@@ -507,7 +409,7 @@ def generate_cam_pdf(case: dict) -> BytesIO:
             f"DSCR: {_fmt_amount(calc['value'])}" if calc.get("value") is not None
             else f"Not computable - {dscr_finding['finding'].split('(')[-1].rstrip(')')}" if "(" in dscr_finding["finding"] else "Not computable"
         )
-        _highlight_box(story, styles, "DSCR (Debt Service Coverage Ratio)", value_text, dscr_finding["finding_id"], calc.get("status"))
+        _highlight_box(story, styles, "DSCR (Debt Service Coverage Ratio)", value_text, calc.get("status"))
 
     # --- Policy checklist table with highlighted exceptions --------------
     checks = policy_result.get("checks") or []
@@ -544,8 +446,9 @@ def generate_cam_pdf(case: dict) -> BytesIO:
         story.append(policy_table)
         story.append(Spacer(1, 0.05 * inch))
         story.append(Paragraph(
-            f'<a href="#policy-detail">See detailed policy explanations &amp; evidence in the appendix &#8594;</a>',
-            styles["highlight_link"],
+            "Detailed policy explanations and source evidence for each row are available in the "
+            "application's Evidence panel.",
+            styles["small_muted"],
         ))
         story.append(Spacer(1, 0.12 * inch))
 
@@ -591,22 +494,11 @@ def generate_cam_pdf(case: dict) -> BytesIO:
         styles["small_muted"],
     ))
 
-    # --- Evidence & Calculations Appendix ---------------------------------
-    story.append(PageBreak())
-    story.append(HRFlowable(width="100%", thickness=1.2, color=COLOR_PRIMARY, spaceAfter=10))
-    story.append(Paragraph("Evidence &amp; Calculations Appendix", styles["title"]))
-    story.append(Paragraph(
-        "Each entry below corresponds to a highlighted finding in the memo above. "
-        "Figures are read directly from the underwriting engine's computed results; "
-        "nothing here is estimated or inferred beyond what is stated.",
-        styles["subtitle"],
-    ))
-    story.append(Paragraph('<a name="policy-detail"/>', styles["small_muted"]))
-
-    for finding in findings:
-        _build_appendix_entry(story, styles, finding)
-
     # --- Limitations & decision (restated from markdown, unchanged values) -
+    # Intentionally no evidence/calculations appendix here and no PageBreak
+    # before it — the CAM PDF ends after this section. Full evidence lives
+    # in the web UI's Evidence panel (GET /cases/{case_id}/cam/findings),
+    # not as extra pages of this document.
     story.append(Paragraph("Limitations", styles["section"]))
     for line in [
         "Figures come from extracted fields and versioned formulas.",

@@ -12,6 +12,7 @@ from db.schemas import User
 from db.database import users_collection, client, init_collections
 from api.config import get_settings
 from api.routers.cases import desk_router, router as cases_router
+from api.routers.copilot import router as copilot_router
 
 settings = get_settings()
 
@@ -193,6 +194,7 @@ async def delete_user(user_id: str):
 
 app.include_router(cases_router)
 app.include_router(desk_router)
+app.include_router(copilot_router)
 
 @app.get("/", tags=["Root"])
 def root():

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Dashboard from './pages/Dashboard';
 import AgenticUnderwriting from './pages/AgenticUnderwriting';
 import MsmeLandingPage from './pages/MsmeLandingPage';
 import DummySignIn from './pages/DummySignIn';
 import { ArrowLeft } from 'lucide-react';
+import CopilotWidget from './components/copilot/CopilotWidget';
+import { useCopilotContextStore } from './store/useCopilotContextStore';
 
 // Placeholder front door only — not real authentication. The desk's actual
 // access control is the X-Officer-Id/X-Officer-Role headers already sent on
@@ -17,6 +19,25 @@ export default function App() {
   const [showSignIn, setShowSignIn] = useState(false);
   const [view, setView] = useState<'dashboard' | 'agentic'>('dashboard');
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
+  const setCopilotCase = useCopilotContextStore((s) => s.setActiveCase);
+  const setCopilotPage = useCopilotContextStore((s) => s.setActivePage);
+
+  // Keep the copilot's cross-page context in sync with navigation so the
+  // floating widget (mounted once, below) always knows the active
+  // borrower/application and which page the officer is on, without the
+  // page components needing to know the copilot exists. Hooks must run
+  // unconditionally on every render, so this stays above the `!entered`
+  // early return below.
+  useEffect(() => {
+    if (!entered) return;
+    if (view === 'agentic' && activeCaseId) {
+      setCopilotCase(activeCaseId);
+      setCopilotPage('case_overview');
+    } else {
+      setCopilotCase(null);
+      setCopilotPage('dashboard');
+    }
+  }, [entered, view, activeCaseId, setCopilotCase, setCopilotPage]);
 
   const completeSignIn = () => {
     sessionStorage.setItem(ENTERED_FLAG, 'true');
@@ -58,6 +79,11 @@ export default function App() {
           <AgenticUnderwriting caseId={activeCaseId} onBackToDashboard={navigateToDashboard} />
         </>
       ) : null}
+      {/* Persistent floating copilot — mounted once here so it survives
+          navigation between Dashboard and the case detail view, and never
+          unmounts (so an in-flight request keeps running) when the officer
+          minimizes or switches pages. */}
+      <CopilotWidget />
     </div>
   );
 }

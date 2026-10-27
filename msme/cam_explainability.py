@@ -73,6 +73,10 @@ def _resolve_source_refs(case: dict, source_refs: list[str] | None) -> list[dict
                 "page": None,
                 "row": None,
                 "method": "sales-vs-bank-credits comparison",
+                "confidence": None,
+                "original_value": None,
+                "corrected": False,
+                "corrections": [],
             })
             continue
         field = fields_by_id.get(ref)
@@ -87,6 +91,27 @@ def _resolve_source_refs(case: dict, source_refs: list[str] | None) -> list[dict
             "page": field.get("page"),
             "row": field.get("row"),
             "method": field.get("method"),
+            # Additive evidence detail, read directly from the field record
+            # already produced by msme/agent_document.py — never computed
+            # or inferred here. `confidence` is the extraction confidence
+            # recorded at ingestion time. `corrected` / `corrections` surface
+            # msme.agent_document.apply_correction()'s append-only
+            # `field["versions"]` history, so an officer can see that a
+            # figure behind a finding was manually corrected, by whom, when,
+            # and from what original value, without this module touching
+            # the value or the correction mechanism itself.
+            "confidence": field.get("confidence"),
+            "original_value": field.get("original_value"),
+            "corrected": bool(field.get("versions")),
+            "corrections": [
+                {
+                    "at": version.get("at"),
+                    "actor": version.get("actor"),
+                    "previous_value": version.get("previous"),
+                    "reason": version.get("reason") or "",
+                }
+                for version in field.get("versions") or []
+            ],
         })
     return resolved
 

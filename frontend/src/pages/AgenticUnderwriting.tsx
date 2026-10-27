@@ -24,6 +24,10 @@ import PDFCAMViewer from '../components/PDFCAMViewer';
 import TransactionNetworkGraph from '../components/TransactionNetworkGraph';
 import TransactionDetailPanel from '../components/TransactionDetailPanel';
 import type { GraphTransaction } from '../lib/transactionGraph';
+import { useCopilotContextStore } from '../store/useCopilotContextStore';
+import { API_BASE } from '../lib/config';
+import EvidencePanel, { EvidenceButton, type Finding } from '../components/EvidencePanel';
+import { useFindings, findingIdForFormula } from '../lib/useFindings';
 
 // Types - Backend aligned
 interface PipelineStage {
@@ -346,7 +350,24 @@ function usePacedPipeline(stages: PipelineStage[] | undefined, backendRunning: b
 }
 
 export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { caseId: string; onBackToDashboard: () => void }) {
+  const setCopilotCase = useCopilotContextStore((s) => s.setActiveCase);
+  const setCopilotPage = useCopilotContextStore((s) => s.setActivePage);
+  const setCopilotTransaction = useCopilotContextStore((s) => s.setSelectedTransaction);
+  const copilotRefreshToken = useCopilotContextStore((s) => s.caseRefreshToken);
   const [caseData, setCaseData] = useState<CaseData | null>(null);
+  // Evidence Explorer: a separate side panel (never the CAM document itself)
+  // showing the source document, page/row, extracted value, confidence, and
+  // manual corrections behind a financial figure. Reuses the same
+  // GET /cases/{id}/cam/findings data the CAM PDF's highlighted figures and
+  // the PDFCAMViewer tab are built from, so "See Evidence" always resolves
+  // to the same explanation regardless of where it's clicked from.
+  const { findings: evidenceFindings, loading: evidenceLoading, error: evidenceError } = useFindings(caseId);
+  const [evidenceFinding, setEvidenceFinding] = useState<Finding | null>(null);
+  const [showEvidencePanel, setShowEvidencePanel] = useState(false);
+  const openEvidence = (finding: Finding) => {
+    setEvidenceFinding(finding);
+    setShowEvidencePanel(true);
+  };
   const [loading, setLoading] = useState(true);
   // backendRunning is ground truth: is a real analysis job currently in
   // flight on the backend (per polling)? `analyzing` (derived below, after the
@@ -454,6 +475,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
         });
         const data = await response.json();
         setCaseData(data);
+        setCopilotCase(caseId, data?.business_name || null);
         
         console.log('Case data loaded:', data);
         console.log('Case status:', data.status);
@@ -548,7 +570,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
     };
 
     loadCaseData();
-  }, [caseId]);
+  }, [caseId, setCopilotCase]);
 
   // Timer only runs during analysis
   useEffect(() => {
@@ -610,6 +632,46 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
   };
 
   const progress = calculateProgress();
+
+  // Keep the copilot's page/document/transaction awareness in sync with
+  // this page's own selection state, so the floating widget (mounted
+  // globally in App.tsx) knows what the officer is looking at without this
+  // page needing to import or render the widget itself.
+  useEffect(() => {
+    const pageMap: Record<string, 'documents' | 'financials' | 'reconciliation' | 'cashflow' | 'policy' | 'cam' | 'other'> = {
+      document_intelligence: 'documents',
+      financial_analysis: 'financials',
+      reconciliation: 'reconciliation',
+      cashflow_repayment: 'cashflow',
+      credit_policy: 'policy',
+      appraisal: 'cam',
+    };
+    setCopilotPage(selectedStage ? pageMap[selectedStage.name] || 'other' : 'case_overview');
+  }, [selectedStage, setCopilotPage]);
+
+  useEffect(() => {
+    if (selectedTransaction) {
+      setCopilotTransaction({
+        document_id: selectedTransaction.documentId,
+        row: selectedTransaction.row,
+        description: selectedTransaction.description,
+      });
+    } else {
+      setCopilotTransaction(null);
+    }
+  }, [selectedTransaction, setCopilotTransaction]);
+
+  // When the copilot runs a tool that mutates case state (rerun agent, full
+  // reanalysis, revise CAM), re-fetch case data so this page reflects the
+  // change instead of silently going stale.
+  useEffect(() => {
+    if (copilotRefreshToken === 0) return;
+    fetch(`${API_BASE}/cases/${caseId}`, { headers: { 'X-Officer-Id': 'officer-1', 'X-Officer-Role': 'officer' } })
+      .then((res) => res.json())
+      .then((data) => setCaseData(data))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [copilotRefreshToken]);
 
   // Get stats from actual data
   const stats = {
@@ -1111,11 +1173,18 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                                             </span>
                                           )}
                                         </div>
-                                        <div className={`text-base font-bold ${isLlmEstimate ? 'text-info' : 'text-primary'}`}>
-                                          {metric.value !== null && metric.value !== undefined ?
-                                            (typeof metric.value === 'number' ? metric.value.toFixed(2) : metric.value) :
-                                            (metric.status === 'not_computable' ? 'Not computable' : 'Not available')}
-                                          {metric.unit && metric.value !== null && ` ${metric.unit}`}
+                                        <div className="flex items-center gap-2">
+                                          <div className={`text-base font-bold ${isLlmEstimate ? 'text-info' : 'text-primary'}`}>
+                                            {metric.value !== null && metric.value !== undefined ?
+                                              (typeof metric.value === 'number' ? metric.value.toFixed(2) : metric.value) :
+                                              (metric.status === 'not_computable' ? 'Not computable' : 'Not available')}
+                                            {metric.unit && metric.value !== null && ` ${metric.unit}`}
+                                          </div>
+                                          <EvidenceButton
+                                            findingId={findingIdForFormula(metric.formula_id)}
+                                            findings={evidenceFindings}
+                                            onOpen={openEvidence}
+                                          />
                                         </div>
                                       </div>
                                       {metric.inputs && Object.keys(metric.inputs).length > 0 && metric.value !== null && (
@@ -2211,6 +2280,21 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
           )}
         </div>
       </div>
+
+      {/* Evidence Explorer: a separate side panel, never appended to the CAM
+          document, opened by "See Evidence" next to any financial figure. */}
+      {showEvidencePanel && (
+        <div className="fixed top-0 right-0 h-screen z-50 p-4">
+          <EvidencePanel
+            findings={evidenceFindings}
+            loading={evidenceLoading}
+            error={evidenceError}
+            selectedFinding={evidenceFinding}
+            onSelectFinding={setEvidenceFinding}
+            onClose={() => setShowEvidencePanel(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

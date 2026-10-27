@@ -107,6 +107,7 @@ class JsonCaseStore:
             "policy_result": None,
             "conflicts": [],
             "cam_versions": [],
+            "cam_custom_sections": [],
             "decision": None,
             "pipeline": initial_pipeline(),
             "audit": [],

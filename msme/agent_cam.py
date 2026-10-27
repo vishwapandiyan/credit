@@ -197,6 +197,29 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         lines.append("- No provisional or unreadable material fields.")
     for conflict in case.get("conflicts") or []:
         lines.append(f"- Conflict: {conflict}")
+
+    # Officer-added custom sections — rendered from case["cam_custom_sections"],
+    # the current (mutable) list of sections an officer has added, edited, or
+    # removed via the copilot. Only "active" sections render. Editing or
+    # removing a section changes what renders in THIS and future drafts only;
+    # it never rewrites a previously-drafted version's already-stored
+    # markdown (that markdown is frozen at draft time, same as every other
+    # part of a CAM version). Every such section is labeled with its author
+    # and timestamp so it is never mistaken for a system-computed finding.
+    active_custom_sections = [
+        section for section in case.get("cam_custom_sections") or []
+        if section.get("status") == "active"
+    ]
+    for section in active_custom_sections:
+        lines += [
+            "",
+            f"## {section['title']} (officer-added)",
+            f"*Added by {section.get('created_by', 'officer')} on {section.get('updated_at') or section.get('created_at')}. "
+            "This section was written by a credit officer, not computed by the system.*",
+            "",
+            section["content"],
+        ]
+
     if note:
         lines += ["", "## Officer request", note]
     previous = case.get("cam_versions") or []
