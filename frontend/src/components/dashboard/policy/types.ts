@@ -199,3 +199,89 @@ export function timeAgo(iso: string | null): string {
   if (days < 31) return `${days}d ago`;
   return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+// --- AI briefing ------------------------------------------------------------
+
+export interface ChangeBriefing {
+  summary: string | null;
+  source: 'model' | 'none' | 'unavailable';
+  error?: string;
+  cached?: boolean;
+}
+
+// --- Policy documents -------------------------------------------------------
+
+export interface PolicyRule {
+  id: string;
+  description: string;
+  metric: string;
+  formula_id: string;
+  operator: string;
+  threshold: string;
+  severity: 'fail' | 'warning' | 'exception';
+}
+
+export interface PolicySummary {
+  policy_version: string;
+  facility: string;
+  rule_count: number;
+  hard_checks: number;
+  required_documents: string[];
+  rules: PolicyRule[];
+}
+
+export interface PolicyDiff {
+  against: string;
+  added: Array<{ id: string; description: string; severity: string }>;
+  removed: Array<{ id: string; description: string; severity: string }>;
+  changed: Array<{
+    id: string;
+    description: string;
+    moves: Record<string, { from: string; to: string }>;
+  }>;
+  documents_added: string[];
+  documents_removed: string[];
+}
+
+export interface PolicyDocumentRecord {
+  policy_version: string;
+  source: 'builtin' | 'uploaded' | 'authored';
+  status: string;
+  is_active: boolean;
+  ever_activated?: boolean;
+  created_at: string | null;
+  created_by: string | null;
+  note: string | null;
+  summary?: PolicySummary;
+  yaml_text?: string;
+}
+
+export interface PolicyPayload {
+  active: string;
+  active_document: PolicyDocumentRecord & { summary: PolicySummary } | null;
+  documents: PolicyDocumentRecord[];
+  available_metrics: string[];
+  activation_history: Array<{ policy_version: string; previous: string; at: string; by: string }>;
+  can_edit: boolean;
+}
+
+export interface PolicyCheckResult {
+  errors: ValidationError[];
+  summary: PolicySummary | null;
+  diff: PolicyDiff | null;
+  yaml_text?: string | null;
+  source?: string;
+  error?: string;
+}
+
+export const SEVERITY_LABEL: Record<string, string> = {
+  fail: 'Hard check',
+  warning: 'Warning',
+  exception: 'Exception',
+};
+
+export const SEVERITY_STYLE: Record<string, { bg: string; fg: string }> = {
+  fail: { bg: 'hsl(6 86% 39% / 0.1)', fg: 'var(--brand-deep-red)' },
+  warning: { bg: 'hsl(50 80% 55% / 0.25)', fg: 'hsl(35 72% 30%)' },
+  exception: { bg: 'hsl(78 35% 40% / 0.14)', fg: 'hsl(78 35% 28%)' },
+};

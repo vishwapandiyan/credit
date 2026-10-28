@@ -23,9 +23,29 @@ POLICY_PATH = ROOT / "policies" / "working_capital_v1.yaml"
 
 
 def load_policy(version: str | None = None) -> dict:
+    """
+    Resolve a policy document by version.
+
+    Previously this read one hardcoded file and raised for any other version,
+    so a case could only ever be judged by the single policy on disk. It now
+    resolves through msme.policy_store, which holds uploaded and authored
+    documents alongside the shipped one. Every activated version is retained,
+    so an old case still resolves to the exact rules it was judged against.
+
+    The import is local because policy_store imports the formula registry,
+    which imports back into this package at module scope.
+    """
+    from msme.policy_store import get_document
+
+    document = get_document(version)
+    if document and document.get("parsed"):
+        return document["parsed"]
+
+    # Fall back to the shipped file so a store with no policy records, or a
+    # test that writes the YAML directly, behaves exactly as before.
     payload = yaml.safe_load(POLICY_PATH.read_text())
     if version and payload.get("policy_version") != version:
-        raise ValueError(f"Policy file is {payload.get('policy_version')}, case asked for {version}")
+        raise ValueError(f"Policy {version} is not available on this desk")
     return payload
 
 

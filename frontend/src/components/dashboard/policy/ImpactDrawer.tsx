@@ -1,5 +1,12 @@
-import { ArrowRight, Loader2 } from 'lucide-react';
-import { type Affected, type Impact, DECISION_LABEL, formatValue, shortMoney } from './types';
+import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import {
+  type Affected,
+  type ChangeBriefing,
+  type Impact,
+  DECISION_LABEL,
+  formatValue,
+  shortMoney,
+} from './types';
 
 // ---------------------------------------------------------------------------
 // What the pending change does.
@@ -20,11 +27,15 @@ import { type Affected, type Impact, DECISION_LABEL, formatValue, shortMoney } f
 export function ImpactDrawer({
   affected,
   impact,
+  briefing,
+  briefingLoading,
   loading,
   blocked,
 }: {
   affected: Affected | null;
   impact: Impact | null;
+  briefing: ChangeBriefing | null;
+  briefingLoading: boolean;
   loading: boolean;
   blocked: boolean;
 }) {
@@ -48,6 +59,64 @@ export function ImpactDrawer({
   const checks = affected?.checks ?? [];
   const agents = affected?.agents ?? [];
 
+  return (
+    <>
+      {/* The briefing leads. It is the thing an officer reads; the structured
+          detail underneath is for checking it. The model is given the computed
+          consequences and only phrases them, so it cannot disagree with the
+          figures below. */}
+      <div
+        className="mb-3 pb-3 border-b"
+        style={{ borderColor: 'var(--brand-border)' }}
+      >
+        {briefingLoading && !briefing?.summary ? (
+          <div
+            className="flex items-center gap-2 text-[13px]"
+            style={{ color: 'var(--brand-secondary-text)' }}
+          >
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Summarising what this does
+          </div>
+        ) : briefing?.summary ? (
+          <div className="flex items-start gap-2.5">
+            <Sparkles
+              className="w-4 h-4 mt-0.5 flex-shrink-0"
+              style={{ color: 'var(--brand-deep-red)' }}
+            />
+            <div>
+              <p className="text-[13.5px]" style={{ maxWidth: '96ch', lineHeight: 1.55 }}>
+                {briefing.summary}
+              </p>
+              <p className="text-[11px] mt-1" style={{ color: 'var(--brand-secondary-text)' }}>
+                Written from the figures below. Advisory only; it decides nothing.
+              </p>
+            </div>
+          </div>
+        ) : briefing?.error ? (
+          <p className="text-[12.5px]" style={{ color: 'var(--brand-secondary-text)' }}>
+            {briefing.error}
+          </p>
+        ) : null}
+      </div>
+
+      <ImpactDetail affected={affected} impact={impact} checks={checks} agents={agents} loading={loading} />
+    </>
+  );
+}
+
+function ImpactDetail({
+  affected,
+  impact,
+  checks,
+  agents,
+  loading,
+}: {
+  affected: Affected | null;
+  impact: Impact | null;
+  checks: Affected['checks'];
+  agents: Affected['agents'];
+  loading: boolean;
+}) {
   return (
     <div className="grid gap-5 md:grid-cols-3 py-1">
       {/* 1. Checks */}

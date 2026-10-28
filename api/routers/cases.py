@@ -12,6 +12,20 @@ from fastapi.responses import FileResponse, Response
 from msme.agent_document import apply_correction, ingest_path
 from msme.agent_policy import load_policy
 from msme.desk_auth import login, officer_from_request
+from msme.policy_author import draft_policy, summarise_changes
+from msme.policy_store import (
+    activation_history as policy_activation_history,
+    active_version as policy_active_version,
+    available_metrics,
+    delete_document as policy_delete,
+    diff_against_active as policy_diff,
+    get_document as policy_get_document,
+    list_documents as list_policies,
+    activate as policy_activate,
+    save_document as save_policy_document,
+    summarise_document as summarise_policy,
+    validate_document as validate_policy_document,
+)
 from msme.risk_profile import (
     GROUP_ORDER,
     TEMPLATE_ORDER,
@@ -454,6 +468,139 @@ def preview_risk_profile(payload: dict, request: Request):
 def get_risk_profile_history(request: Request):
     officer_actor(request)
     return {"history": history(), "policy_version": active_policy_version()}
+
+
+@desk_router.post("/risk-profile/summary")
+async def summarise_risk_profile(payload: dict, request: Request):
+    """
+    Plain-language briefing on a pending threshold change.
+
+    The model phrases consequences this endpoint computes first; it is never
+    asked what the impact is. If it is unavailable the computed impact is
+    unaffected, which is why this is a separate call rather than part of
+    /preview.
+    """
+    officer_actor(request)
+    supplied = (payload or {}).get("values")
+    if validate(supplied):
+        raise HTTPException(status_code=422, detail="Fix the values before asking for a summary.")
+    values = resolve(supplied)
+    return await summarise_changes(affected(values), simulate(values))
+
+
+# --- Policy documents ------------------------------------------------------
+# The rule set the credit policy agent executes. Reads are open to any
+# officer; writing or activating a document is restricted the same way
+# threshold changes are.
+
+
+@desk_router.get("/policies")
+def get_policies(request: Request):
+    officer_actor(request)
+    active = policy_active_version()
+    document = policy_get_document(active)
+    return {
+        "active": active,
+        "active_document": {
+            **{k: v for k, v in (document or {}).items() if k != "parsed"},
+            "summary": summarise_policy((document or {}).get("parsed") or {}),
+        } if document else None,
+        "documents": list_policies(),
+        "available_metrics": available_metrics(),
+        "activation_history": policy_activation_history(),
+        "can_edit": is_policy_admin(officer_from_request(request)),
+    }
+
+
+@desk_router.post("/policies/validate")
+def validate_policy(payload: dict, request: Request):
+    """Check a document without storing it, and show what it would change."""
+    officer_actor(request)
+    text = (payload or {}).get("yaml_text") or ""
+    parsed, errors = validate_policy_document(text)
+    return {
+        "errors": errors,
+        "summary": summarise_policy(parsed) if parsed and not errors else None,
+        "diff": policy_diff(parsed) if parsed and not errors else None,
+    }
+
+
+@desk_router.post("/policies")
+def create_policy(payload: dict, request: Request):
+    actor = policy_admin_actor(request)
+    body = payload or {}
+    try:
+        record = save_policy_document(
+            body.get("yaml_text") or "",
+            body.get("source") or "uploaded",
+            actor,
+            body.get("note"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=exc.args[0]) from exc
+    return {
+        "policy_version": record["policy_version"],
+        "summary": record["summary"],
+        "status": record["status"],
+        "documents": list_policies(),
+    }
+
+
+@desk_router.post("/policies/{version}/activate")
+def activate_policy(version: str, request: Request):
+    """
+    Put a document in force for cases created from now on.
+
+    Deliberately separate from saving: a document that merely parsed, or that
+    a model drafted, must not start judging live applications.
+    """
+    actor = policy_admin_actor(request)
+    try:
+        result = policy_activate(version, actor)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Policy '{version}' not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=exc.args[0]) from exc
+    return {**result, "documents": list_policies(), "activation_history": policy_activation_history()}
+
+
+@desk_router.delete("/policies/{version}")
+def remove_policy(version: str, request: Request):
+    actor = policy_admin_actor(request)
+    try:
+        return {**policy_delete(version, actor), "documents": list_policies()}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Policy '{version}' not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@desk_router.post("/policies/draft")
+async def draft_policy_document(payload: dict, request: Request):
+    """
+    Translate a plain-language lending instruction into a candidate document.
+
+    Returns a draft for review together with its validation result. Nothing is
+    stored or activated here, so a hallucinated rule cannot reach a live
+    application — it can only fail validation on screen.
+    """
+    policy_admin_actor(request)
+    existing = [doc["policy_version"] for doc in list_policies()]
+    drafted = await draft_policy(
+        (payload or {}).get("instruction") or "",
+        available_metrics(),
+        existing,
+    )
+    text = drafted.get("yaml_text")
+    if not text:
+        return {**drafted, "errors": [], "summary": None, "diff": None}
+    parsed, errors = validate_policy_document(text)
+    return {
+        **drafted,
+        "errors": errors,
+        "summary": summarise_policy(parsed) if parsed and not errors else None,
+        "diff": policy_diff(parsed) if parsed and not errors else None,
+    }
 
 
 @desk_router.post("/risk-profile/review")

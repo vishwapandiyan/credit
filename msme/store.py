@@ -95,7 +95,7 @@ class JsonCaseStore:
             "period_start": fields["period_start"],
             "period_end": fields["period_end"],
             "interest_rate": str(fields.get("interest_rate") or "0.14"),
-            "policy_version": fields.get("policy_version") or "working_capital_v1",
+            "policy_version": fields.get("policy_version") or _active_policy_version(),
             "status": "intake",
             "created_at": now_iso(),
             "documents": [],
@@ -210,6 +210,25 @@ class JsonCaseStore:
             payload.setdefault("preferences", {})[officer_id] = record
             self._write(payload)
         return self.get_preferences(officer_id)
+
+    def get_policies(self) -> dict | None:
+        """
+        Uploaded and authored policy documents (see msme/policy_store.py).
+
+        None until a document is saved, which keeps the shipped
+        policies/working_capital_v1.yaml in force on a fresh install.
+        """
+        with self._lock:
+            payload = self._read()
+            saved = payload.get("policies")
+        return dict(saved) if isinstance(saved, dict) else None
+
+    def save_policies(self, record: dict) -> dict:
+        with self._lock:
+            payload = self._read()
+            payload["policies"] = record
+            self._write(payload)
+        return record
 
     def get_risk_profile(self) -> dict | None:
         """
@@ -339,6 +358,21 @@ def _last_activity_at(case: dict) -> str:
 _store: Optional[JsonCaseStore] = None
 _store_key: Optional[str] = None
 _override = False
+
+
+def _active_policy_version() -> str:
+    """
+    The policy a new case is opened under.
+
+    Imported lazily and defensively: msme.policy_store reads through this same
+    store, so a module-scope import would be circular, and a brand-new store
+    must still be able to create a case.
+    """
+    try:
+        from msme.policy_store import active_version
+        return active_version()
+    except Exception:
+        return "working_capital_v1"
 
 
 def get_store() -> JsonCaseStore:

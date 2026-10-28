@@ -1093,3 +1093,80 @@ def affected(candidate: dict | None, baseline: dict | None = None) -> dict:
         # this screen: a profile moves thresholds, never arithmetic.
         "formulas_unchanged": True,
     }
+
+
+def adopt_policy_thresholds(parsed: dict, actor: str) -> dict:
+    """
+    Pull a newly activated policy document's thresholds into the profile.
+
+    Without this the two layers contradict each other. `apply_profile_to_policy`
+    overlays the profile's number onto every rule it maps, so an administrator
+    who uploads a document stating a 1.40 debt-service floor would silently get
+    whatever the slider was left on — 1.25 by default — and the console would
+    show 1.25 while their document said 1.40.
+
+    Adopting on activation gives one source of truth: the document's thresholds
+    become the profile's, the sliders move to match, and the agent uses the
+    number the administrator actually wrote. From then on the sliders tune it.
+
+    A document threshold outside a knob's permitted range is clamped and
+    reported, rather than silently widening the range.
+    """
+    rules = {r.get("id"): r for r in (parsed.get("rules") or []) if isinstance(r, dict)}
+    current = active_profile()
+    proposed = dict(current["values"])
+    adopted: list[dict] = []
+    clamped: list[dict] = []
+
+    for rule_id, knob_key in RULE_KNOB.items():
+        rule = rules.get(rule_id)
+        if not rule:
+            continue
+        knob = KNOB_BY_KEY[knob_key]
+        try:
+            wanted = float(str(rule.get("threshold")))
+        except (TypeError, ValueError):
+            continue
+        landed = _clamp(knob, wanted)
+        if abs(landed - proposed[knob_key]) < 1e-9:
+            continue
+        proposed[knob_key] = landed
+        adopted.append({"knob": knob_key, "label": knob.label,
+                        "from": current["values"][knob_key], "to": landed})
+        if abs(landed - wanted) > 1e-9:
+            clamped.append({
+                "knob": knob_key,
+                "label": knob.label,
+                "requested": wanted,
+                "applied": landed,
+                "message": (
+                    f"{knob.label} in the document is {wanted:g}, outside the permitted "
+                    f"{knob.minimum:g}-{knob.maximum:g} range. Applied {landed:g}."
+                ),
+            })
+
+    # Materiality lives outside `rules` in the document.
+    materiality = (parsed.get("materiality") or {}).get("unresolved_to_sales")
+    if materiality is not None:
+        knob = KNOB_BY_KEY["unresolved_tolerance"]
+        try:
+            wanted = float(str(materiality))
+        except (TypeError, ValueError):
+            wanted = None
+        if wanted is not None:
+            landed = _clamp(knob, wanted)
+            if abs(landed - proposed["unresolved_tolerance"]) > 1e-9:
+                adopted.append({"knob": knob.key, "label": knob.label,
+                                "from": proposed["unresolved_tolerance"], "to": landed})
+                proposed["unresolved_tolerance"] = landed
+
+    if not adopted:
+        return {"adopted": [], "clamped": [], "version": current["version"]}
+
+    saved = save_profile(
+        "custom",
+        proposed,
+        actor,
+        f"Adopted from policy {parsed.get('policy_version')}",
+    )
+    return {"adopted": adopted, "clamped": clamped, "version": saved["version"]}

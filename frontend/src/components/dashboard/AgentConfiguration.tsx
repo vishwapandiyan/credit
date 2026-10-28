@@ -16,7 +16,9 @@ import { ThresholdGrid } from './policy/ThresholdGrid';
 import { ChangeSummary, ImpactDrawer } from './policy/ImpactDrawer';
 import { GradingPanel } from './policy/GradingPanel';
 import { HistoryPanel } from './policy/HistoryPanel';
+import { PolicyDocument } from './policy/PolicyDocument';
 import {
+  type ChangeBriefing,
   type ConfigPayload,
   type PreviewPayload,
   type Template,
@@ -65,7 +67,9 @@ export function AgentConfiguration() {
   const [saveErrors, setSaveErrors] = useState<ValidationError[]>([]);
   const [applying, setApplying] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [briefing, setBriefing] = useState<ChangeBriefing | null>(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -78,6 +82,14 @@ export function AgentConfiguration() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Activating a policy document adopts its thresholds into the profile, so
+  // the sliders on this page are stale the moment that happens.
+  useEffect(() => {
+    const onActivated = () => void load();
+    window.addEventListener('msme:policy-activated', onActivated);
+    return () => window.removeEventListener('msme:policy-activated', onActivated);
   }, [load]);
 
   const activeValues = data?.active.values ?? null;
@@ -121,6 +133,37 @@ export function AgentConfiguration() {
     [preview?.errors, saveErrors],
   );
   const blocked = errors.length > 0;
+
+  // The plain-language briefing. Fired only once the deterministic preview has
+  // landed and is clean, because the model is given those computed figures to
+  // phrase — asking before they exist would mean asking it to speculate. The
+  // backend caches by fingerprint, so settling on a value already seen is free.
+  const changedKey = preview?.affected.changed_knobs.length ?? 0;
+  const briefingValues = !blocked && changedKey > 0 ? preview?.values : undefined;
+  useEffect(() => {
+    if (!briefingValues) {
+      setBriefing(null);
+      return;
+    }
+    let abandoned = false;
+    setBriefingLoading(true);
+    deskFetch<ChangeBriefing>('/desk/risk-profile/summary', {
+      method: 'POST',
+      body: JSON.stringify({ values: briefingValues }),
+    })
+      .then((result) => {
+        if (!abandoned) setBriefing(result);
+      })
+      .catch(() => {
+        if (!abandoned) setBriefing(null);
+      })
+      .finally(() => {
+        if (!abandoned) setBriefingLoading(false);
+      });
+    return () => {
+      abandoned = true;
+    };
+  }, [briefingValues]);
 
   const pickTemplate = (template: Template) => {
     setSaved(null);
@@ -317,6 +360,17 @@ export function AgentConfiguration() {
           />
         </section>
 
+        {/* --- The rule document the policy agent runs ------------------ */}
+        <section className="pt-5 border-t" style={{ borderColor: 'var(--brand-border)' }}>
+          <div className="flex items-baseline justify-between gap-3 mb-3">
+            <h3 className="text-[15px] font-semibold">Policy document</h3>
+            <span className="text-[12px]" style={{ color: 'var(--brand-secondary-text)' }}>
+              The rules the credit policy agent executes
+            </span>
+          </div>
+          <PolicyDocument />
+        </section>
+
         {/* --- History (closed) ---------------------------------------- */}
         <section className="pt-1 border-t" style={{ borderColor: 'var(--brand-border)' }}>
           <HistoryPanel history={data.history} knobs={knobs} />
@@ -343,6 +397,8 @@ export function AgentConfiguration() {
                 <ImpactDrawer
                   affected={preview?.affected ?? null}
                   impact={preview?.impact ?? null}
+                  briefing={briefing}
+                  briefingLoading={briefingLoading}
                   loading={previewing}
                   blocked={blocked}
                 />
