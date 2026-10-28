@@ -1,0 +1,43 @@
+{
+  "synthetic": true,
+  "entity_id": "SYN-MSME-T12",
+  "currency": "INR",
+  "as_of_date": "2026-09-30",
+  "facilities": [
+    {
+      "facility_id": "FAC-TERM-01",
+      "lender": "Synthetic Scheduled Bank",
+      "facility_type": "term_loan",
+      "sanctioned_amount": 3000000,
+      "outstanding_principal": 1800000,
+      "interest_rate_percent": 12,
+      "annual_principal_due": 600000,
+      "annual_interest_due": 400000,
+      "annual_debt_service": 1000000,
+      "monthly_emi": 60000,
+      "security": "Plant and machinery (illustrative)"
+    },
+    {
+      "facility_id": "FAC-WC-01",
+      "lender": "Synthetic Scheduled Bank",
+      "facility_type": "cash_credit",
+      "sanctioned_amount": 1000000,
+      "outstanding_principal": 600000,
+      "interest_rate_percent": 12,
+      "annual_principal_due": 0,
+      "annual_interest_due": 72000,
+      "annual_debt_service": 72000,
+      "monthly_interest_estimate": 6000,
+      "security": "Current assets (illustrative)"
+    }
+  ],
+  "reconciliation": {
+    "term_debt_balance_sheet_inr": 1800000,
+    "term_loan_outstanding_inr": 1800000,
+    "working_capital_balance_sheet_inr": 600000,
+    "cash_credit_outstanding_inr": 600000,
+    "total_outstanding_debt_inr": 2400000,
+    "annual_principal_and_interest_due_inr": 1072000
+  },
+  "note": "DSCR uses the ITR figure (term facility principal plus interest). Working-capital interest is flagged separately for analyst review."
+}

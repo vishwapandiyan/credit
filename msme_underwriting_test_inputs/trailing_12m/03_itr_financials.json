@@ -1,0 +1,63 @@
+{
+  "synthetic": true,
+  "entity_id": "SYN-MSME-T12",
+  "legal_name": "Aarav Precision Components (Synthetic)",
+  "period_start": "2025-10-01",
+  "period_end": "2026-09-30",
+  "currency": "INR",
+  "return_type": "ITR-5 illustrative business schedule",
+  "profit_and_loss": {
+    "revenue_from_operations": 12000000,
+    "other_income": 120000,
+    "total_income": 12120000,
+    "cost_of_materials": 7200000,
+    "employee_cost": 1200000,
+    "other_operating_expenses": 1800000,
+    "ebitda": 1800000,
+    "depreciation": 300000,
+    "ebit": 1500000,
+    "finance_cost": 400000,
+    "profit_before_tax": 1100000,
+    "income_tax_expense": 200000,
+    "profit_after_tax": 900000
+  },
+  "balance_sheet": {
+    "assets": {
+      "current_assets": {
+        "cash_and_bank": 3060000,
+        "debtors": 1500000,
+        "stock": 2200000,
+        "other": 240000,
+        "total": 7000000
+      },
+      "fixed_assets": {
+        "net_block": 3000000
+      },
+      "total": 10000000
+    },
+    "liabilities": {
+      "current_liabilities": {
+        "creditors": 1300000,
+        "short_term_borrowings": 600000,
+        "other": 300000,
+        "total": 2200000
+      },
+      "term_debt": 1800000,
+      "total_debt": 2400000,
+      "capital": 6000000
+    },
+    "net_worth": 6000000,
+    "total_liabilities_and_net_worth": 10000000
+  },
+  "cash_flow_and_debt_service": {
+    "pat": 900000,
+    "depreciation": 300000,
+    "interest_addback": 400000,
+    "cash_accrual_available_for_debt_service": 1600000,
+    "annual_principal_due": 600000,
+    "annual_interest_due": 400000,
+    "annual_debt_service": 1000000,
+    "illustrative_dscr": 1.6
+  },
+  "note": "Illustrative synthetic financial data; no real taxpayer identifier."
+}
