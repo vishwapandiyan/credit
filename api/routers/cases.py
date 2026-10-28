@@ -10,7 +10,20 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from msme.agent_document import apply_correction, ingest_path
+from msme.agent_policy import load_policy
 from msme.desk_auth import login, officer_from_request
+from msme.risk_profile import (
+    GROUP_ORDER,
+    TEMPLATE_ORDER,
+    TEMPLATES,
+    active_profile,
+    grading_ladder,
+    knob_catalogue,
+    resolve,
+    review_profile,
+    save_profile,
+    simulate,
+)
 from msme.integrations import benchmark_view, bureau_status
 from msme.orchestrator import analyze_case, assist_case
 from utils.msme_calculations import FORMULAS
@@ -342,6 +355,72 @@ def purge_retention(request: Request):
 def metrics(request: Request):
     officer_actor(request)
     return get_store().metrics()
+
+
+# --- Financial agent configuration ----------------------------------------
+# The desk's risk appetite. Reads are cheap and deterministic; the only
+# model-backed endpoint is /risk-profile/review, and it is never called as a
+# side effect of loading or saving.
+
+
+@desk_router.get("/risk-profile")
+def get_risk_profile(request: Request):
+    officer_actor(request)
+    profile = active_profile()
+    try:
+        rule_count = len((load_policy(None).get("rules") or []))
+    except ValueError:
+        rule_count = 0
+    return {
+        "active": profile,
+        "templates": [TEMPLATES[name] for name in TEMPLATE_ORDER],
+        "knobs": knob_catalogue(profile["values"]),
+        "groups": list(GROUP_ORDER),
+        "grading": grading_ladder(profile["values"], rule_count),
+    }
+
+
+@desk_router.put("/risk-profile")
+def put_risk_profile(payload: dict, request: Request):
+    actor = officer_actor(request)
+    template = (payload or {}).get("template") or "custom"
+    saved = save_profile(template, (payload or {}).get("values"), actor)
+    try:
+        rule_count = len((load_policy(None).get("rules") or []))
+    except ValueError:
+        rule_count = 0
+    return {
+        "active": saved,
+        "knobs": knob_catalogue(saved["values"]),
+        "grading": grading_ladder(saved["values"], rule_count),
+    }
+
+
+@desk_router.post("/risk-profile/preview")
+def preview_risk_profile(payload: dict, request: Request):
+    """
+    What a candidate profile would change, replayed over real stored cases.
+    Deterministic arithmetic — no model call.
+    """
+    officer_actor(request)
+    values = resolve((payload or {}).get("values"))
+    try:
+        rule_count = len((load_policy(None).get("rules") or []))
+    except ValueError:
+        rule_count = 0
+    return {
+        "values": values,
+        "knobs": knob_catalogue(values),
+        "grading": grading_ladder(values, rule_count),
+        "impact": simulate(values),
+    }
+
+
+@desk_router.post("/risk-profile/review")
+async def review_risk_profile(payload: dict, request: Request):
+    """The single LLM-backed endpoint in this feature. Officer-initiated only."""
+    officer_actor(request)
+    return await review_profile((payload or {}).get("values") or {})
 
 
 @desk_router.get("/benchmarks")

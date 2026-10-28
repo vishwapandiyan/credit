@@ -11,6 +11,11 @@ from msme.agent_financial import metric_map
 from msme.contracts import stamp_result
 from msme.fields import period_label
 from msme.store import new_id, now_iso
+from msme.risk_profile import (
+    apply_profile_to_policy,
+    grade_for_rate,
+    profile_for_case,
+)
 from config import get_master_llm, llm_invoke_with_retry, normalize_llm_content
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,7 +126,12 @@ async def apply_policy(case: dict) -> dict:
     """Apply policy rules with AI-powered interpretation."""
     print(f"  📋 Policy Agent: Evaluating compliance for {case.get('business_name')}...")
     await asyncio.sleep(1.5)  # Simulate processing time
-    policy = load_policy(case.get("policy_version"))
+    # The YAML owns rule structure — which metric, which operator, which
+    # severity. The desk's risk profile owns the thresholds. Overlaying them
+    # here (rather than inside load_policy) keeps the loader pure for the
+    # orchestrator, which reads the same file only for required_documents.
+    profile_values = profile_for_case(case)
+    policy = apply_profile_to_policy(load_policy(case.get("policy_version")), profile_values)
     checks = []
     for rule in policy.get("rules") or []:
         raw, refs = _metric_value(case, rule["metric"])
@@ -158,6 +168,26 @@ async def apply_policy(case: dict) -> dict:
     print(f"  ✅ Policy Agent: Recommendation {llm_analysis.get('policy_recommendation', 'unknown')}")
     
     review = any(item["status"] in {"fail", "missing", "exception"} for item in checks)
+
+    # Credit grade, computed here rather than in the browser. It used to be
+    # derived client-side from live policy_result, which meant an old case
+    # silently re-graded itself whenever the bands or the rule count changed,
+    # and the grade was never recorded on the file. Deterministic, no LLM.
+    passed_count = len([item for item in checks if item["status"] == "pass"])
+    pass_rate = (passed_count / len(checks)) if checks else 0.0
+    grading = {
+        "grade": grade_for_rate(pass_rate, profile_values),
+        "checks_passed": passed_count,
+        "checks_total": len(checks),
+        "pass_rate": round(pass_rate, 4),
+        "bands": {
+            "A": profile_values["grade_band_a"],
+            "B": profile_values["grade_band_b"],
+            "C": profile_values["grade_band_c"],
+        },
+        "basis": "share of policy checks passed",
+    }
+
     return stamp_result({
         "agent_name": "credit_policy",
         "policy_version": policy["policy_version"],
@@ -165,6 +195,8 @@ async def apply_policy(case: dict) -> dict:
         "checks": checks,
         "review_required": review,
         "decision": None,
+        "grading": grading,
+        "risk_profile_template": (case.get("risk_profile") or {}).get("template"),
         "limitations": ["Policy execution is deterministic. It does not sanction the loan."],
         "llm_analysis": llm_analysis,  # Add LLM insights
     }, case, new_id(), now_iso())

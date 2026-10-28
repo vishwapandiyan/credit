@@ -8,15 +8,17 @@ import {
   Landmark,
   PanelLeftClose,
   PanelLeftOpen,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 
-export type NavSection = 'home' | 'analytics' | 'cases' | 'profile';
+export type NavSection = 'home' | 'analytics' | 'cases' | 'agent' | 'profile';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Home }> = [
   { id: 'home', label: 'Home Dashboard', icon: Home },
   { id: 'analytics', label: 'Underwriting Analytics', icon: BarChart3 },
   { id: 'cases', label: 'Case Management', icon: FolderOpen },
+  { id: 'agent', label: 'Financial Agent Configuration', icon: SlidersHorizontal },
   { id: 'profile', label: 'My Profile', icon: User },
 ];
 

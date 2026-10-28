@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from utils.msme_calculations import dscr, emi, emi_to_average_monthly_credits
 from msme.contracts import stamp_result
 from msme.fields import period_label, read_field
+from msme.risk_profile import profile_for_case
 from msme.store import new_id, now_iso
 from config import get_master_llm, llm_invoke_with_retry, normalize_llm_content
 
@@ -138,12 +139,16 @@ def _coverage(case: dict) -> dict:
     applies to document coverage generally (see msme/orchestrator.py's
     "proceed with warnings" path) instead of an all-or-nothing gate.
     """
+    # The sufficiency bar comes from the desk's risk profile. Its default is
+    # 0.70, which is exactly the literal this used to carry.
+    minimum_coverage = profile_for_case(case)["min_statement_coverage"]
+
     bank_statements = [
         document for document in case.get("documents") or []
         if document.get("document_type") == "bank_statement"
     ]
     if not bank_statements:
-        return {"missing_months": [], "complete": False, "coverage_ratio": 0.0}
+        return {"missing_months": [], "complete": False, "coverage_ratio": 0.0, "required_ratio": minimum_coverage}
 
     best: dict | None = None
     best_ratio = -1.0
@@ -156,11 +161,12 @@ def _coverage(case: dict) -> dict:
             best_ratio = ratio
             best = {"missing_months": sorted(missing), "coverage_ratio": round(ratio, 2)}
 
-    complete = best_ratio >= 0.70 and best_ratio > 0.0
+    complete = best_ratio >= minimum_coverage and best_ratio > 0.0
     return {
         "missing_months": best["missing_months"] if best else [],
         "complete": complete,
         "coverage_ratio": best["coverage_ratio"] if best else 0.0,
+        "required_ratio": minimum_coverage,
     }
 
 
@@ -198,16 +204,21 @@ Provide 2-3 sentences with actionable insights."""
         response = await llm_invoke_with_retry(llm, messages)
         analysis = normalize_llm_content(response)
         
-        # Assess adequacy
+        # Assess adequacy. The band edges track the desk's configured debt
+        # service floor rather than duplicating 1.25 as a second, independent
+        # literal that could silently disagree with the policy rule. Below 1.0
+        # is arithmetic, not policy: cash does not cover debt service at all.
+        # Defaults reproduce the previous 1.0 / 1.25 / 1.5 bands exactly.
+        floor = profile_for_case(case)["min_dscr"]
         adequacy = "adequate"
         if dscr_value and isinstance(dscr_value, str) and dscr_value != "not computed":
             try:
                 dscr_num = float(dscr_value)
                 if dscr_num < 1.0:
                     adequacy = "inadequate"
-                elif dscr_num < 1.25:
+                elif dscr_num < floor:
                     adequacy = "marginal"
-                elif dscr_num >= 1.5:
+                elif dscr_num >= floor + 0.25:
                     adequacy = "strong"
             except:
                 pass
@@ -235,6 +246,7 @@ async def assess_cashflow(case: dict) -> dict:
     debt_value, debt_refs, _debt_status = read_field(case, "debt_service")
     if not coverage["complete"]:
         coverage_pct = int(round(coverage.get("coverage_ratio", 0.0) * 100))
+        required_pct = int(round(coverage.get("required_ratio", 0.70) * 100))
         dscr_result = {
             "formula_id": "dscr_operating_cash_over_debt_service",
             "value": None,
@@ -242,7 +254,7 @@ async def assess_cashflow(case: dict) -> dict:
             "inputs": {},
             "period": period,
             "status": "not_computable",
-            "reason": f"incomplete account coverage ({coverage_pct}% of expected bank statement months present, need at least 70%)",
+            "reason": f"incomplete account coverage ({coverage_pct}% of expected bank statement months present, need at least {required_pct}%)",
             "input_source_refs": [],
         }
     else:

@@ -211,6 +211,27 @@ class JsonCaseStore:
             self._write(payload)
         return self.get_preferences(officer_id)
 
+    def get_risk_profile(self) -> dict | None:
+        """
+        The desk-wide risk appetite (see msme/risk_profile.py). Returns None
+        until an officer saves one, which is how the industry-standard
+        defaults stay in force on a fresh install.
+
+        Stored desk-wide rather than per officer on purpose: lending appetite
+        is the lender's policy, not a personal display preference.
+        """
+        with self._lock:
+            payload = self._read()
+            saved = payload.get("risk_profile")
+        return dict(saved) if isinstance(saved, dict) else None
+
+    def save_risk_profile(self, record: dict) -> dict:
+        with self._lock:
+            payload = self._read()
+            payload["risk_profile"] = record
+            self._write(payload)
+        return record
+
     def delete_case(self, case_id: str, actor: str, reason: str) -> dict:
         with self._lock:
             payload = self._read()

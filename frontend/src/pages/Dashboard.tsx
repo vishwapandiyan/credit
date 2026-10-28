@@ -5,6 +5,7 @@ import { HomeDashboard } from '../components/dashboard/HomeDashboard';
 import { AnalyticsDashboard } from '../components/dashboard/AnalyticsDashboard';
 import { CaseManagement } from '../components/dashboard/CaseManagement';
 import { ProfileSection } from '../components/dashboard/ProfileSection';
+import { AgentConfiguration } from '../components/dashboard/AgentConfiguration';
 import { currentOfficerId } from '../components/dashboard/deskApi';
 
 // ---------------------------------------------------------------------------
@@ -18,6 +19,10 @@ const SECTION_META: Record<NavSection, { title: string; subtitle: string }> = {
   home: { title: 'Home dashboard', subtitle: 'Overview of your underwriting operations' },
   analytics: { title: 'Underwriting analytics', subtitle: 'Processing times, reliability and workload' },
   cases: { title: 'Case management', subtitle: 'Search, filter and act on applications' },
+  agent: {
+    title: 'Financial agent configuration',
+    subtitle: 'The thresholds every agent judges a case against',
+  },
   profile: { title: 'My profile', subtitle: 'Account and session details' },
 };
 
@@ -89,6 +94,11 @@ export default function Dashboard({ onNavigateToAgentic, onLogout }: DashboardPr
           {section === 'home' && <HomeDashboard onOpenCase={onNavigateToAgentic} />}
           {section === 'analytics' && <AnalyticsDashboard />}
           {section === 'cases' && <CaseManagement onOpenCase={onNavigateToAgentic} />}
+          {section === 'agent' && (
+            <div className="p-6 max-w-5xl">
+              <AgentConfiguration />
+            </div>
+          )}
           {section === 'profile' && <ProfileSection officerId={officerId} onLogout={onLogout} />}
         </main>
       </div>

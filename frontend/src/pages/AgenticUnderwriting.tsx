@@ -226,6 +226,16 @@ interface CaseData {
     decision: string | null;
     status?: string;
     review_required?: boolean;
+    /** Recorded by the policy agent under the case's own risk profile. */
+    grading?: {
+      grade: string;
+      checks_passed: number;
+      checks_total: number;
+      pass_rate: number;
+      bands: Record<string, number>;
+      basis: string;
+    };
+    risk_profile_template?: string | null;
     llm_analysis?: {
       llm_interpretation?: string;
       policy_recommendation?: string;
@@ -2495,13 +2505,23 @@ function LoanRecommendationCard({ cam, caseData }: { cam: any; caseData: CaseDat
     const conditionsSection = camMarkdown.match(/- Conditions:(.*?)(?=\n\n|\n-|$)/s);
     if (conditionsSection) conditions.push(conditionsSection[1].trim());
 
-    // Grade: based on policy compliance
-    const policyChecks = caseData.policy_result?.checks || [];
-    const passRate = policyChecks.length > 0 ? policyChecks.filter(c => c.status === 'pass').length / policyChecks.length : 0.5;
-    if (passRate >= 0.9) grade = 'A';
-    else if (passRate >= 0.7) grade = 'B';
-    else if (passRate >= 0.5) grade = 'C';
-    else grade = 'D';
+    // Grade: recorded on the case by the policy agent, under the risk profile
+    // the case was analysed with. It used to be recomputed here from live
+    // policy_result against bands hardcoded in this file, which meant an old
+    // appraisal silently re-graded itself whenever the desk changed its
+    // thresholds or a policy rule was added. The client-side fallback below
+    // only covers cases appraised before the backend recorded a grade.
+    const recordedGrade = caseData.policy_result?.grading?.grade;
+    if (recordedGrade) {
+      grade = recordedGrade;
+    } else {
+      const policyChecks = caseData.policy_result?.checks || [];
+      const passRate = policyChecks.length > 0 ? policyChecks.filter(c => c.status === 'pass').length / policyChecks.length : 0.5;
+      if (passRate >= 0.9) grade = 'A';
+      else if (passRate >= 0.7) grade = 'B';
+      else if (passRate >= 0.5) grade = 'C';
+      else grade = 'D';
+    }
 
     return { decision, requestedAmount, recommendedAmount, eligibilityCeiling, conditions, grade };
   };

@@ -41,6 +41,19 @@ interface AmountBasisProps {
   basis?: RecommendationBasis | null;
 }
 
+interface Chain {
+  steps: Step[];
+  total: Step;
+  closing: string | null;
+  /**
+   * Where the multiple came from. Phrased from the case's own basis rather
+   * than naming 3.5 and 3 as constants: those are now settings on the
+   * Financial Agent Configuration screen, so hardcoding them here would start
+   * lying the moment a lender tightened appetite.
+   */
+  multipleNote: string;
+}
+
 interface Step {
   /** The line, named as an officer would name it. */
   term: string;
@@ -75,7 +88,7 @@ function multiple(value: number): string {
  * 3.5x average monthly credits, so the average inverts out of it exactly, and
  * the multiple follows from the decision the same way the backend chose it.
  */
-function buildChain(props: AmountBasisProps): { steps: Step[]; total: Step; closing: string | null } {
+function buildChain(props: AmountBasisProps): Chain {
   const { requested, recommended, ceiling, decision, basis } = props;
   const b = basis || {};
 
@@ -130,6 +143,7 @@ function buildChain(props: AmountBasisProps): { steps: Step[]; total: Step; clos
       closing: failed > 0
         ? 'A failed critical check is a stop, not a cap. Nothing here is sized until it clears.'
         : 'This is the evidence falling short, not the business. The figure above is what the cash flow would carry once the missing metric can be computed, so a partial limit with conditions remains open to your judgement.',
+      multipleNote: `This desk is set to ${multiple(benchmark)} months for a clean file.`,
     };
   }
 
@@ -179,6 +193,10 @@ function buildChain(props: AmountBasisProps): { steps: Step[]; total: Step; clos
     closing: boundByCashflow
       ? 'The request is sound in itself. It is the observed cash flow that will not stretch to it yet.'
       : null,
+    multipleNote: applied !== null && applied < benchmark
+      ? `This desk is set to ${multiple(benchmark)} months for a clean file, tightening to `
+        + `${multiple(applied)} while policy checks are unresolved.`
+      : `This desk is set to ${multiple(benchmark)} months for a clean file, which is what applied here.`,
   };
 }
 
@@ -373,8 +391,7 @@ function BasisLedger({
             <p className="text-xs" style={{ maxWidth: '64ch', lineHeight: 1.6 }}>
               A working-capital limit is sized against money coming in, not assets owned. The
               convention is three to four months of average monthly credits, which works out to
-              roughly a quarter to a third of annual turnover. This desk is set to 3.5 months,
-              mid-band, and tightens to 3 when policy checks are still unresolved.
+              roughly a quarter to a third of annual turnover. {chain.multipleNote}
             </p>
           </div>
 

@@ -20,6 +20,7 @@ from msme.agent_policy import apply_policy, load_policy
 from msme.agent_reconcile import investigate
 from msme.contracts import envelope_errors
 from msme.pipeline_status import mark_stage_in_progress, stamp_pipeline
+from msme.risk_profile import snapshot_onto_case
 from msme.store import get_store, now_iso
 
 
@@ -149,6 +150,12 @@ def _conflicts(case: dict) -> list[str]:
 def _coverage_node(state: DeskState) -> DeskState:
     store = get_store()
     case = store.get(state["case_id"])
+    # Stamp the desk's live risk profile onto the case before any agent reads
+    # a threshold. Every downstream agent resolves its numbers through
+    # profile_for_case, so this single call is what makes a run reproducible:
+    # the file records the appetite it was judged against, and changing the
+    # desk profile later cannot retroactively re-score it.
+    snapshot_onto_case(case)
     blockers = refresh_coverage(case)
     coverage = case.get("coverage") or {}
     completeness_score = coverage.get("completeness_score", 0.0)

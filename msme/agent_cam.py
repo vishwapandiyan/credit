@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from msme.fields import period_label
 from msme.store import now_iso
+from msme.risk_profile import profile_for_case
 from config import get_master_llm, llm_invoke_with_retry, normalize_llm_content
 
 
@@ -252,9 +253,19 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
     # Industry-standard working capital guidelines:
     # - Maximum loan: 20-25% of annual turnover
     # - Or 3-4 months of average monthly credits
-    
-    # Working-capital eligibility ceiling: 3.5x average monthly credits (industry norm for WC facilities)
-    eligibility_ceiling = int(avg_monthly_credits * 3.5) if avg_monthly_credits > 0 else None
+    #
+    # Both multiples now come from the desk's risk profile instead of being
+    # literals here, so a lender can tighten or loosen appetite without a code
+    # change. The profile defaults are exactly the previous constants (3.5 and
+    # 3.0), and a case that has already been analysed keeps the profile it was
+    # stamped with — re-reading an old memo never re-sizes it.
+    profile_values = profile_for_case(case)
+    clear_multiple = profile_values["wc_multiple_clear"]
+    conditional_multiple = profile_values["wc_multiple_conditional"]
+
+    # Working-capital eligibility ceiling: the clean-file multiple of average
+    # monthly credits (industry norm for WC facilities).
+    eligibility_ceiling = int(avg_monthly_credits * clear_multiple) if avg_monthly_credits > 0 else None
 
     # Check DSCR if available
     dscr_value = None
@@ -306,7 +317,7 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         # we never recommend more than the applicant asked for, only up to it.
         if eligibility_ceiling is not None:
             recommended_amount = min(requested_amount, eligibility_ceiling)
-            applied_multiple = 3.5
+            applied_multiple = clear_multiple
             applied_cap = eligibility_ceiling
             cap_reason = "cashflow" if eligibility_ceiling < requested_amount else "requested"
         else:
@@ -316,11 +327,11 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         lines.append(f"- Requested amount: ₹{requested_amount:,}")
         lines.append(f"- Recommended amount: ₹{recommended_amount:,}")
         if eligibility_ceiling is not None and eligibility_ceiling > requested_amount:
-            lines.append(f"- Additional eligibility: Based on cash flow (3.5x avg monthly credits), the business "
+            lines.append(f"- Additional eligibility: Based on cash flow ({clear_multiple:g}x avg monthly credits), the business "
                          f"could be eligible for up to ₹{eligibility_ceiling:,} if a higher amount is requested.")
         elif eligibility_ceiling is not None and recommended_amount < requested_amount:
             lines.append(f"- Note: Recommended amount is capped below the requested amount based on working "
-                         f"capital guidelines (3.5x average monthly credits).")
+                         f"capital guidelines ({clear_multiple:g}x average monthly credits).")
         lines.append(f"- Interest rate: {float(case.get('interest_rate', 0.14)) * 100:.1f}% per annum")
         lines.append(f"- Tenure: {case.get('tenure_months', 12)} months")
 
@@ -336,10 +347,10 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         # Mix of passed and warnings - approve conservatively, capped at requested amount
         lines.append(f"- **RECOMMENDATION: APPROVE WITH CONDITIONS**")
         lines.append(f"- {len(passed_checks)} checks passed, {len(policy_checks) - len(passed_checks)} require review")
-        conservative_ceiling = int(avg_monthly_credits * 3) if avg_monthly_credits > 0 else requested_amount
+        conservative_ceiling = int(avg_monthly_credits * conditional_multiple) if avg_monthly_credits > 0 else requested_amount
         recommended_amount = min(requested_amount, conservative_ceiling)
         if avg_monthly_credits > 0:
-            applied_multiple = 3.0
+            applied_multiple = conditional_multiple
             applied_cap = conservative_ceiling
             cap_reason = "cashflow" if conservative_ceiling < requested_amount else "requested"
         else:
@@ -392,7 +403,8 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
             "basis": {
                 "average_monthly_credits": int(avg_monthly_credits) if avg_monthly_credits > 0 else None,
                 "months_observed": len(cashflow.get("monthly") or []),
-                "benchmark_multiple": 3.5,
+                "benchmark_multiple": clear_multiple,
+                "risk_profile_template": (case.get("risk_profile") or {}).get("template"),
                 "applied_multiple": applied_multiple,
                 "applied_cap": applied_cap,
                 "cap_reason": cap_reason,
