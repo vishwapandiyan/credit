@@ -283,8 +283,7 @@ TEMPLATES: dict[str, dict] = {
     "conservative": {
         "id": "conservative",
         "name": "Conservative",
-        "summary": "Protects the book. Lends less, asks for more evidence, and "
-                   "treats any unresolved figure as a reason to pause.",
+        "summary": "Lends less. Demands more evidence before sizing a facility.",
         "posture": "Expect a lower approval rate and smaller facilities. Suited to a "
                    "tightening cycle or an unseasoned portfolio.",
         "values": {
@@ -302,16 +301,14 @@ TEMPLATES: dict[str, dict] = {
     "balanced": {
         "id": "balanced",
         "name": "Balanced",
-        "summary": "The standard working-capital settings this desk has been running. "
-                   "Industry-conventional on every number.",
+        "summary": "Industry-standard on every number. The baseline.",
         "posture": "The baseline. Nothing is loosened or tightened against convention.",
         "values": dict(DEFAULTS),
     },
     "growth": {
         "id": "growth",
         "name": "Growth",
-        "summary": "Chases volume. Lends more against the same cash flow and tolerates "
-                   "a thinner paper trail.",
+        "summary": "Lends more against the same cash flow. Accepts thinner records.",
         "posture": "Expect a higher approval rate, larger facilities, and more cases "
                    "carrying conditions. Only viable with active monitoring.",
         "values": {

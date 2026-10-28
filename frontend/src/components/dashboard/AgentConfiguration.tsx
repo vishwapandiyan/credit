@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronUp,
   Loader2,
   Lock,
   RotateCcw,
@@ -11,8 +12,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { DeskApiError, deskFetch } from './deskApi';
-import { ThresholdTable } from './policy/ThresholdTable';
-import { ImpactPanel } from './policy/ImpactPanel';
+import { ThresholdGrid } from './policy/ThresholdGrid';
+import { ChangeSummary, ImpactDrawer } from './policy/ImpactDrawer';
 import { GradingPanel } from './policy/GradingPanel';
 import { HistoryPanel } from './policy/HistoryPanel';
 import {
@@ -26,27 +27,24 @@ import {
 // ---------------------------------------------------------------------------
 // Financial policy console.
 //
-// The numbers that decide outcomes on this desk — the debt-service floor, the
-// working-capital multiples, the statement-coverage bar, the grade bands —
-// are set here and nowhere else. The backend (msme/risk_profile.py) stamps the
-// chosen profile and its configuration version onto every case when analysis
-// starts, so an appraisal permanently records the appetite it was judged
-// against and moving policy later cannot re-score completed work.
+// The thresholds every agent judges a case against: the debt-service floor,
+// the working-capital multiples, the statement-coverage bar, the grade bands.
+// The backend stamps the chosen profile and its version onto each case when
+// analysis starts, so an appraisal records the appetite it was judged against
+// and later policy changes cannot re-score completed work.
 //
-// Layout: settings on the left, consequences on the right. An administrator
-// changing a threshold wants to see what it reaches without leaving the
-// control they are holding, and the two-column split is what makes the impact
-// panel visible at the same time as the input.
+// Layout is one column at a readable size, with controls two-up on wide
+// screens. The earlier two-column split put consequences in a side rail that
+// ran taller than the controls beside it, so scrolling down left a large empty
+// area on the left. Consequences now live in a drawer on the save bar: they
+// are only relevant while a change is pending, and attaching them there means
+// they take no space the rest of the time and need no scrolling to reach.
 //
 // Three rules this screen holds to:
-//
-//   * Nothing applies until Save. A control that silently re-prices risk the
-//     moment it is touched would be indefensible.
-//   * Permission is enforced server-side, not by hiding buttons. When the
-//     signed-in officer is not a policy administrator the console says so and
-//     renders read-only, and the API would refuse the write regardless.
-//   * Formulas are not configurable here. A profile moves the line a figure is
-//     judged against; utils/msme_calculations.py keeps its definitions.
+//   * Nothing applies until Save.
+//   * Permission is enforced server-side, not by hiding buttons.
+//   * Formulas are not configurable here, only the lines figures are judged
+//     against. utils/msme_calculations.py keeps its definitions.
 // ---------------------------------------------------------------------------
 
 const TEMPLATE_ICON: Record<string, typeof Shield> = {
@@ -67,9 +65,7 @@ export function AgentConfiguration() {
   const [saveErrors, setSaveErrors] = useState<ValidationError[]>([]);
   const [applying, setApplying] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
-
-  const [review, setReview] = useState<{ review: string | null; source: string; error?: string } | null>(null);
-  const [reviewing, setReviewing] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -96,8 +92,8 @@ export function AgentConfiguration() {
     );
   }, [draft, activeValues]);
 
-  // The preview is a server-side replay plus a real join against the rule
-  // document, so it is debounced rather than fired on every keystroke.
+  // Debounced: the preview joins the live rule document and replays stored
+  // cases server-side, so it must not fire on every slider tick.
   const previewTimer = useRef<number | null>(null);
   useEffect(() => {
     if (!dirty || !candidateValues) {
@@ -120,8 +116,6 @@ export function AgentConfiguration() {
     };
   }, [dirty, candidateValues]);
 
-  // Server-side validation drives the field markers. Errors raised by a
-  // rejected save are merged in so a 422 lands on the offending input.
   const errors: ValidationError[] = useMemo(
     () => [...(preview?.errors ?? []), ...saveErrors],
     [preview?.errors, saveErrors],
@@ -129,20 +123,17 @@ export function AgentConfiguration() {
   const blocked = errors.length > 0;
 
   const pickTemplate = (template: Template) => {
-    setReview(null);
     setSaved(null);
     setSaveErrors([]);
     setDraft({ template: template.id, values: { ...template.values } });
   };
 
   const startCustom = () => {
-    setReview(null);
     setSaved(null);
     setDraft({ template: 'custom', values: { ...(candidateValues || {}) } });
   };
 
   const setKnob = (key: string, value: number) => {
-    setReview(null);
     setSaved(null);
     setSaveErrors((previous) => previous.filter((e) => e.field !== key));
     setDraft((previous) => ({
@@ -159,10 +150,10 @@ export function AgentConfiguration() {
   const discard = () => {
     setDraft(null);
     setPreview(null);
-    setReview(null);
     setSaveErrors([]);
     setSaved(null);
     setNote('');
+    setDrawerOpen(false);
   };
 
   const save = async () => {
@@ -178,11 +169,11 @@ export function AgentConfiguration() {
       setDraft(null);
       setPreview(null);
       setNote('');
+      setDrawerOpen(false);
       setSaved(result.active.version);
     } catch (err) {
-      // A 422 carries one entry per offending field, so the markers land on
-      // the exact inputs rather than as one opaque banner. A 403 (not a policy
-      // administrator) arrives as a single message with no field.
+      // A 422 carries one entry per offending field so markers land on the
+      // exact inputs; a 403 arrives as a single message with no field.
       const detail = err instanceof DeskApiError ? err.detail : null;
       const message = err instanceof Error ? err.message : 'Could not save';
       setSaveErrors(
@@ -195,30 +186,6 @@ export function AgentConfiguration() {
     }
   };
 
-  // The one model call on this screen, pressed deliberately. Per-setting
-  // effects are authored copy and the impact figures are computed, so a model
-  // is only warranted for whether a hand-built combination contradicts itself.
-  const runReview = async () => {
-    if (!candidateValues) return;
-    setReviewing(true);
-    try {
-      setReview(
-        await deskFetch<{ review: string | null; source: string; error?: string }>(
-          '/desk/risk-profile/review',
-          { method: 'POST', body: JSON.stringify({ values: candidateValues }) },
-        ),
-      );
-    } catch (err) {
-      setReview({
-        review: null,
-        source: 'unavailable',
-        error: err instanceof Error ? err.message : 'Review failed',
-      });
-    } finally {
-      setReviewing(false);
-    }
-  };
-
   if (loadError && !data) {
     return (
       <div className="p-4 rounded-lg border text-sm" style={{ borderColor: 'var(--brand-border)' }}>
@@ -227,7 +194,7 @@ export function AgentConfiguration() {
           Configuration could not be loaded
         </div>
         <p style={{ color: 'var(--brand-secondary-text)' }}>{loadError}</p>
-        <button type="button" onClick={() => void load()} className="mt-2 text-xs font-medium underline">
+        <button type="button" onClick={() => void load()} className="mt-2 text-sm font-medium underline">
           Try again
         </button>
       </div>
@@ -247,296 +214,234 @@ export function AgentConfiguration() {
   const grading = preview?.grading ?? data.grading;
   const isCustom = selectedTemplate === 'custom';
   const generalError = errors.find((e) => !e.field);
+  const changedCount = preview?.affected.changed_knobs.length ?? 0;
 
   return (
-    <div className="pb-20">
-      {/* --- Policy header: what is in force right now ------------------- */}
+    <div style={{ paddingBottom: dirty || saved !== null ? '7rem' : '2rem' }}>
+      {/* --- What is in force ------------------------------------------- */}
       <div
-        className="flex items-center justify-between gap-4 flex-wrap mb-4 pb-3 border-b"
+        className="flex items-center justify-between gap-4 flex-wrap mb-5 pb-3 border-b"
         style={{ borderColor: 'var(--brand-border)' }}
       >
-        <div className="flex items-center gap-x-5 gap-y-1 flex-wrap text-[11px]">
-          <Meta label="Rule document" value={data.policy_version ?? 'unknown'} mono />
-          <Meta label="Configuration" value={`v${data.active.version}`} />
+        <div className="flex items-center gap-x-6 gap-y-1 flex-wrap text-[12.5px]">
+          <Meta label="Policy" value={`v${data.active.version}`} />
           <Meta label="Posture" value={data.active.template} capitalize />
+          <Meta label="Rules" value={data.policy_version ?? 'unknown'} />
           <Meta
-            label="Last changed"
+            label="Updated"
             value={
               data.active.updated_by
                 ? `${timeAgo(data.active.updated_at)} by ${data.active.updated_by}`
-                : 'shipped defaults'
+                : 'never'
             }
           />
         </div>
 
         {!canEdit && (
           <div
-            className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded"
+            className="flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded"
             style={{ background: 'hsl(50 80% 55% / 0.2)', color: 'hsl(35 72% 30%)' }}
           >
-            <Lock className="w-3 h-3" />
-            Read-only
+            <Lock className="w-3.5 h-3.5" />
+            Read-only · {data.permission_note}
           </div>
         )}
       </div>
 
-      {!canEdit && (
-        <p className="text-[11px] mb-4" style={{ color: 'var(--brand-secondary-text)' }}>
-          {data.permission_note}
-        </p>
-      )}
+      <div className="space-y-7">
+        {/* --- Posture -------------------------------------------------- */}
+        <section>
+          <h3 className="text-[15px] font-semibold mb-3">Lending posture</h3>
 
-      {/* --- Two columns: controls left, consequences right -------------- */}
-      <div className="grid gap-4 xl:grid-cols-12">
-        <div className="xl:col-span-7 space-y-4">
-          {/* Posture */}
-          <section>
-            <div className="flex items-baseline justify-between gap-3 mb-2">
-              <h3 className="text-[13px] font-semibold">Lending posture</h3>
-              <span className="text-[11px]" style={{ color: 'var(--brand-secondary-text)' }}>
-                Applies to new analyses only
-              </span>
-            </div>
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              {data.templates.map((template) => {
-                const Icon = TEMPLATE_ICON[template.id] ?? Scale;
-                const selected = selectedTemplate === template.id;
-                const inForce = data.active.template === template.id;
-                return (
-                  <button
-                    key={template.id}
-                    type="button"
-                    onClick={() => canEdit && pickTemplate(template)}
-                    disabled={!canEdit}
-                    aria-pressed={selected}
-                    className="relative text-left p-2.5 rounded-lg border transition-colors disabled:cursor-not-allowed"
-                    style={{
-                      borderColor: selected ? 'var(--brand-deep-red)' : 'var(--brand-border)',
-                      background: selected ? 'hsl(6 86% 39% / 0.05)' : 'var(--brand-card-white)',
-                      // Selection reads from the whole left edge, so it is
-                      // unambiguous without thickening every border.
-                      boxShadow: selected ? 'inset 3px 0 0 0 var(--brand-deep-red)' : undefined,
-                    }}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <Icon
-                        className="w-3.5 h-3.5 flex-shrink-0"
-                        style={{ color: selected ? 'var(--brand-deep-red)' : 'var(--brand-secondary-text)' }}
-                      />
-                      <span className="text-[13px] font-semibold">{template.name}</span>
-                      {inForce && (
-                        <span
-                          className="ml-auto text-[9px] font-semibold px-1 py-0.5 rounded"
-                          style={{ background: 'var(--brand-sage-green)', color: '#000' }}
-                        >
-                          in force
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] leading-snug" style={{ color: 'var(--brand-secondary-text)' }}>
-                      {template.summary}
-                    </p>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => canEdit && startCustom()}
-                disabled={!canEdit}
-                aria-pressed={isCustom}
-                className="text-left p-2.5 rounded-lg border border-dashed transition-colors disabled:cursor-not-allowed sm:col-span-2"
-                style={{
-                  borderColor: isCustom ? 'var(--brand-deep-red)' : 'var(--brand-border)',
-                  background: isCustom ? 'hsl(6 86% 39% / 0.05)' : 'transparent',
-                  boxShadow: isCustom ? 'inset 3px 0 0 0 var(--brand-deep-red)' : undefined,
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  <Sparkles
-                    className="w-3.5 h-3.5 flex-shrink-0"
-                    style={{ color: isCustom ? 'var(--brand-deep-red)' : 'var(--brand-secondary-text)' }}
-                  />
-                  <span className="text-[13px] font-semibold">Custom</span>
-                  {data.active.template === 'custom' && (
-                    <span
-                      className="ml-auto text-[9px] font-semibold px-1 py-0.5 rounded"
-                      style={{ background: 'var(--brand-sage-green)', color: '#000' }}
-                    >
-                      in force
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px]" style={{ color: 'var(--brand-secondary-text)' }}>
-                  Enter each threshold directly. Validated against the permitted range and against
-                  the other settings.
-                </p>
-              </button>
-            </div>
-          </section>
-
-          {/* Thresholds */}
-          <section>
-            <div className="flex items-baseline justify-between gap-3 mb-2">
-              <h3 className="text-[13px] font-semibold">Policy thresholds</h3>
-              <span className="text-[11px]" style={{ color: 'var(--brand-secondary-text)' }}>
-                Select a row for what moving it does
-              </span>
-            </div>
-
-            <ThresholdTable
-              knobs={knobs}
-              groups={data.groups.filter((g) => g !== 'Grading')}
-              values={candidateValues}
-              baseline={activeValues}
-              errors={errors}
-              editable={canEdit}
-              onChange={setKnob}
-              onResetKnob={resetKnob}
+          <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {data.templates.map((template) => {
+              const Icon = TEMPLATE_ICON[template.id] ?? Scale;
+              const selected = selectedTemplate === template.id;
+              return (
+                <PostureCard
+                  key={template.id}
+                  icon={Icon}
+                  name={template.name}
+                  summary={template.summary}
+                  selected={selected}
+                  inForce={data.active.template === template.id}
+                  disabled={!canEdit}
+                  onClick={() => pickTemplate(template)}
+                />
+              );
+            })}
+            <PostureCard
+              icon={Sparkles}
+              name="Custom"
+              summary="Set each threshold yourself."
+              selected={isCustom}
+              inForce={data.active.template === 'custom'}
+              disabled={!canEdit}
+              dashed
+              onClick={startCustom}
             />
+          </div>
+        </section>
 
-            {canEdit && isCustom && (
-              <div className="mt-2 flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => void runReview()}
-                  disabled={reviewing || blocked}
-                  className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded border transition-colors disabled:opacity-50"
-                  style={{ borderColor: 'var(--brand-border)' }}
-                >
-                  {reviewing ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3 h-3" />
-                  )}
-                  Check for contradictions
-                </button>
-                <span className="text-[10px]" style={{ color: 'var(--brand-secondary-text)' }}>
-                  The only step on this screen that asks a model
-                </span>
-              </div>
-            )}
+        {/* --- Thresholds ---------------------------------------------- */}
+        <section>
+          <div className="flex items-baseline justify-between gap-3 mb-3">
+            <h3 className="text-[15px] font-semibold">Thresholds</h3>
+            <span className="text-[12px]" style={{ color: 'var(--brand-secondary-text)' }}>
+              Drag, or type an exact figure
+            </span>
+          </div>
 
-            {review && (
-              <div className="mt-2 p-2.5 rounded text-[11px]" style={{ background: 'hsl(6 86% 39% / 0.05)' }}>
-                {review.review ? (
-                  <>
-                    <p>{review.review}</p>
-                    <p className="text-[10px] mt-1" style={{ color: 'var(--brand-secondary-text)' }}>
-                      {review.source === 'model'
-                        ? 'Model-written. Advisory only; it changes nothing.'
-                        : 'Standard guidance for this posture.'}
-                    </p>
-                  </>
-                ) : (
-                  <p style={{ color: 'var(--brand-secondary-text)' }}>{review.error}</p>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Right column: what the change reaches. */}
-        <div className="xl:col-span-5 space-y-4">
-          <ImpactPanel
-            affected={preview?.affected ?? null}
-            impact={preview?.impact ?? null}
-            loading={previewing}
-            blocked={blocked}
+          <ThresholdGrid
+            knobs={knobs}
+            groups={data.groups.filter((g) => g !== 'Grading')}
+            values={candidateValues}
+            baseline={activeValues}
+            errors={errors}
+            editable={canEdit}
+            onChange={setKnob}
+            onResetKnob={resetKnob}
           />
+        </section>
 
+        {/* --- Grading -------------------------------------------------- */}
+        <section>
+          <h3 className="text-[15px] font-semibold mb-3">Credit grade</h3>
           <GradingPanel
             grading={grading}
             knobs={knobs}
             values={candidateValues}
-            editable={canEdit && isCustom}
+            editable={canEdit}
             errors={errors}
             onChange={setKnob}
           />
+        </section>
 
+        {/* --- History (closed) ---------------------------------------- */}
+        <section className="pt-1 border-t" style={{ borderColor: 'var(--brand-border)' }}>
           <HistoryPanel history={data.history} knobs={knobs} />
-        </div>
+        </section>
       </div>
 
-      {/* --- Sticky commit footer --------------------------------------- */}
+      {/* --- Save bar, with the impact drawer above it ----------------- */}
       {(dirty || saved !== null) && (
         <div
-          className="fixed bottom-0 left-0 right-0 z-30 px-4 py-2.5 border-t"
+          className="fixed bottom-0 left-0 right-0 z-30 border-t"
           style={{
             borderColor: blocked ? 'var(--brand-deep-red)' : 'var(--brand-border)',
             background: 'var(--brand-card-white)',
-            boxShadow: '0 -4px 16px hsl(6 30% 20% / 0.06)',
+            boxShadow: '0 -6px 20px hsl(6 30% 20% / 0.08)',
           }}
         >
-          <div className="flex items-center justify-between gap-3 flex-wrap max-w-[1600px] mx-auto">
-            {saved !== null ? (
-              <div className="flex items-center gap-2 text-[13px]">
-                <Check className="w-4 h-4" style={{ color: 'var(--brand-sage-green)' }} />
-                Saved as configuration v{saved}. New analyses use it; appraised cases are unchanged.
+          {/* Drawer: open on demand, so the bar stays one line by default. */}
+          {drawerOpen && !blocked && saved === null && (
+            <div
+              className="px-5 py-3 border-b max-h-[40vh] overflow-y-auto"
+              style={{ borderColor: 'var(--brand-border)', background: 'var(--brand-warm-white)' }}
+            >
+              <div className="max-w-[1500px] mx-auto">
+                <ImpactDrawer
+                  affected={preview?.affected ?? null}
+                  impact={preview?.impact ?? null}
+                  loading={previewing}
+                  blocked={blocked}
+                />
               </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 text-[12px] min-w-0">
-                  {blocked ? (
-                    <>
-                      <AlertTriangle className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--brand-deep-red)' }} />
-                      <span style={{ color: 'var(--brand-deep-red)' }}>
-                        {generalError?.message
-                          ?? `${errors.length} ${errors.length === 1 ? 'value needs' : 'values need'} fixing`}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span
-                        className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                        style={{ background: 'var(--brand-deep-red)' }}
-                      />
-                      <span>
-                        <span className="font-medium">
-                          {preview?.affected.changed_knobs.length ?? 0} unsaved
-                        </span>{' '}
-                        <span style={{ color: 'var(--brand-secondary-text)' }}>
-                          · would become v{data.active.version + 1}
-                        </span>
-                      </span>
-                    </>
-                  )}
-                </div>
+            </div>
+          )}
 
-                <div className="flex items-center gap-2 flex-1 sm:flex-none justify-end">
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Reason for this change (recorded)"
-                    maxLength={120}
-                    aria-label="Reason for this change"
-                    className="text-[12px] px-2 py-1.5 rounded border w-full sm:w-64"
-                    style={{ borderColor: 'var(--brand-border)' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={discard}
-                    className="flex items-center gap-1.5 text-[12px] px-2.5 py-1.5 rounded border flex-shrink-0"
-                    style={{ borderColor: 'var(--brand-border)' }}
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Discard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void save()}
-                    disabled={applying || blocked || !canEdit}
-                    className="flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded text-white flex-shrink-0 disabled:opacity-50"
-                    style={{ background: 'var(--brand-deep-red)' }}
-                  >
-                    {applying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                    Save policy
-                  </button>
+          <div className="px-5 py-2.5">
+            <div className="flex items-center justify-between gap-3 flex-wrap max-w-[1500px] mx-auto">
+              {saved !== null ? (
+                <div className="flex items-center gap-2 text-[13.5px]">
+                  <Check className="w-4 h-4" style={{ color: 'var(--brand-sage-green)' }} />
+                  Saved as policy v{saved}. New cases use it; appraised cases are unchanged.
                 </div>
-              </>
-            )}
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {blocked ? (
+                      <div className="flex items-center gap-2 text-[13px] min-w-0">
+                        <AlertTriangle
+                          className="w-4 h-4 flex-shrink-0"
+                          style={{ color: 'var(--brand-deep-red)' }}
+                        />
+                        <span className="truncate" style={{ color: 'var(--brand-deep-red)' }}>
+                          {generalError?.message
+                            ?? `${errors.length} ${errors.length === 1 ? 'value needs' : 'values need'} fixing`}
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setDrawerOpen((v) => !v)}
+                          aria-expanded={drawerOpen}
+                          className="flex items-center gap-2 text-[13px] flex-shrink-0 px-2 py-1 -ml-2 rounded hover:bg-primary/5"
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ background: 'var(--brand-deep-red)' }}
+                          />
+                          <span className="font-medium">
+                            {changedCount} unsaved {changedCount === 1 ? 'change' : 'changes'}
+                          </span>
+                          <span style={{ color: 'var(--brand-secondary-text)' }}>
+                            {drawerOpen ? 'Hide impact' : 'See impact'}
+                          </span>
+                          <ChevronUp
+                            className="w-3.5 h-3.5 transition-transform duration-200"
+                            style={{
+                              transform: drawerOpen ? 'rotate(180deg)' : 'none',
+                              color: 'var(--brand-secondary-text)',
+                            }}
+                          />
+                        </button>
+                        <span className="hidden lg:block min-w-0">
+                          <ChangeSummary affected={preview?.affected ?? null} />
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <input
+                      type="text"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Reason (recorded)"
+                      maxLength={120}
+                      aria-label="Reason for this change"
+                      className="text-[13px] px-2.5 py-1.5 rounded border w-40 sm:w-56"
+                      style={{ borderColor: 'var(--brand-border)' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={discard}
+                      className="flex items-center gap-1.5 text-[13px] px-3 py-1.5 rounded border"
+                      style={{ borderColor: 'var(--brand-border)' }}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void save()}
+                      disabled={applying || blocked || !canEdit}
+                      className="flex items-center gap-1.5 text-[13px] font-medium px-4 py-1.5 rounded text-white disabled:opacity-50"
+                      style={{ background: 'var(--brand-deep-red)' }}
+                    >
+                      {applying ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      Save
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -544,26 +449,68 @@ export function AgentConfiguration() {
   );
 }
 
-function Meta({
-  label,
-  value,
-  mono,
-  capitalize,
+// ---------------------------------------------------------------------------
+
+function PostureCard({
+  icon: Icon,
+  name,
+  summary,
+  selected,
+  inForce,
+  disabled,
+  dashed,
+  onClick,
 }: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  capitalize?: boolean;
+  icon: typeof Shield;
+  name: string;
+  summary: string;
+  selected: boolean;
+  inForce: boolean;
+  disabled: boolean;
+  dashed?: boolean;
+  onClick: () => void;
 }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      className={`text-left p-3 rounded-lg border-2 transition-colors disabled:cursor-not-allowed ${
+        dashed ? 'border-dashed' : ''
+      }`}
+      style={{
+        borderColor: selected ? 'var(--brand-deep-red)' : 'var(--brand-border)',
+        background: selected ? 'hsl(6 86% 39% / 0.05)' : 'var(--brand-card-white)',
+      }}
+    >
+      <div className="flex items-center gap-2 mb-1">
+        <Icon
+          className="w-4 h-4 flex-shrink-0"
+          style={{ color: selected ? 'var(--brand-deep-red)' : 'var(--brand-secondary-text)' }}
+        />
+        <span className="text-[14px] font-semibold">{name}</span>
+        {inForce && (
+          <span
+            className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+            style={{ background: 'var(--brand-sage-green)', color: '#000' }}
+          >
+            in force
+          </span>
+        )}
+      </div>
+      <p className="text-[12px] leading-snug" style={{ color: 'var(--brand-secondary-text)' }}>
+        {summary}
+      </p>
+    </button>
+  );
+}
+
+function Meta({ label, value, capitalize }: { label: string; value: string; capitalize?: boolean }) {
   return (
     <span className="flex items-baseline gap-1.5">
       <span style={{ color: 'var(--brand-secondary-text)' }}>{label}</span>
-      <span
-        className={`font-semibold ${capitalize ? 'capitalize' : ''}`}
-        style={mono ? { fontFamily: 'ui-monospace, monospace', fontSize: '10.5px' } : undefined}
-      >
-        {value}
-      </span>
+      <span className={`font-semibold ${capitalize ? 'capitalize' : ''}`}>{value}</span>
     </span>
   );
 }
