@@ -1,0 +1,20 @@
+{
+  "document_type": "gst_return",
+  "period_start": "2024-04-01",
+  "period_end": "2025-03-31",
+  "legal_name": "Rohini Auto Components (Synthetic)",
+  "annual_reconciliation": {
+    "gstr1_taxable_turnover_inr": 17500000,
+    "gstr3b_taxable_turnover_inr": 17500000,
+    "difference_inr": 0
+  },
+  "fields": [
+    {
+      "key": "GST Turnover",
+      "value": "17500000",
+      "page": 1,
+      "confidence": 0.9,
+      "status": "verified"
+    }
+  ]
+}

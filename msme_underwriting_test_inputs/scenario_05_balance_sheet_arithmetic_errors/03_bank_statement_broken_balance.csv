@@ -1,0 +1,7 @@
+date,description,debit,credit,balance
+2024-04-01,Opening Balance,0,0,500000
+2024-04-15,Customer Payment - Spice Traders,0,300000,800000
+2024-05-10,Supplier Payment - Grain Co,150000,0,650000
+2024-06-05,Customer Payment - Spice Traders,0,200000,900000
+2024-07-12,Supplier Payment - Grain Co,120000,0,780000
+2024-08-20,Customer Payment - Retail Chain,0,260000,1040000

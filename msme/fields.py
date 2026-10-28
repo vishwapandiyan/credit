@@ -9,6 +9,25 @@ def period_label(case: dict) -> str:
     return f"{case.get('period_start')}/{case.get('period_end')}"
 
 
+def _values_disagree(values: list) -> bool:
+    """True if two or more field values represent materially different
+    numbers. "7000000" and "7000000.0" are the SAME figure and must never
+    be reported as a conflict just because of string formatting — compare
+    numerically whenever every value parses as a number, falling back to
+    exact string equality only when a value genuinely isn't numeric.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    unique_raw = {str(v) for v in values}
+    if len(unique_raw) <= 1:
+        return False
+    try:
+        distinct_numeric = {Decimal(str(v).replace(",", "")) for v in values}
+        return len(distinct_numeric) > 1
+    except (InvalidOperation, ValueError, TypeError):
+        return True
+
+
 def matching_fields(case: dict, key: str, period: str | None = None) -> list[dict]:
     found = []
     for field in case.get("fields") or []:
@@ -26,9 +45,8 @@ def read_field(case: dict, key: str, period: str | None = None):
         return None, [], "not_available"
     verified = [field for field in found if field["status"] in {"verified", "extracted_zero"}]
     pool = verified or found
-    values = {str(field.get("value")) for field in pool}
     refs = [field["field_id"] for field in pool]
-    if len(values) > 1:
+    if _values_disagree([field.get("value") for field in pool]):
         return None, refs, "conflict"
     chosen = pool[-1]
     return chosen.get("value"), [chosen["field_id"]], chosen["status"]

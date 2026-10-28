@@ -105,6 +105,8 @@ def refresh_coverage(case: dict) -> list[str]:
 
 
 def _conflicts(case: dict) -> list[str]:
+    from decimal import Decimal, InvalidOperation
+
     grouped: dict[tuple, list] = {}
     for field in case.get("fields") or []:
         if field.get("status") != "verified":
@@ -112,8 +114,22 @@ def _conflicts(case: dict) -> list[str]:
         grouped.setdefault((field.get("key"), field.get("period")), []).append(field)
     conflicts = []
     for (key, period), fields in grouped.items():
-        values = {field.get("value") for field in fields}
-        if len(values) > 1:
+        raw_values = {field.get("value") for field in fields}
+        if len(raw_values) <= 1:
+            continue
+        # Numeric-equivalent values (e.g. "7000000" and "7000000.0") are
+        # the SAME figure, not a conflict — compare as Decimal when every
+        # value parses numerically, falling back to exact string equality
+        # only when a value genuinely isn't numeric. This mirrors
+        # msme.agent_document._values_conflict's comparison so the two
+        # conflict signals (this one, and field_conflicts written at
+        # ingestion time) never disagree with each other.
+        try:
+            distinct_numeric = {Decimal(str(v).replace(",", "")) for v in raw_values}
+            is_conflict = len(distinct_numeric) > 1
+        except (InvalidOperation, ValueError):
+            is_conflict = len(raw_values) > 1
+        if is_conflict:
             conflicts.append(f"{key} for {period} has conflicting verified values.")
     return conflicts
 

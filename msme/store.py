@@ -106,6 +106,8 @@ class JsonCaseStore:
             "cashflow": None,
             "policy_result": None,
             "conflicts": [],
+            "field_conflicts": [],
+            "validation_findings": [],
             "cam_versions": [],
             "cam_custom_sections": [],
             "decision": None,

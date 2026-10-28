@@ -1,0 +1,7 @@
+date,description,debit,credit,balance
+2024-04-01,Opening Balance,0,0,400000
+2024-04-18,Customer Payment - Craft Bazaar,0,220000,620000
+2024-05-10,Supplier Payment - Raw Material Co,180000,0,440000
+2024-05-25,Customer Payment - Craft Bazaar,0,250000,690000
+2024-06-14,Salary Payment,90000,0,600000
+2024-12-20,Customer Payment - Festive Orders,0,310000,910000

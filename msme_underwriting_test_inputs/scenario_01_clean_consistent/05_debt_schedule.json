@@ -1,0 +1,14 @@
+{
+  "document_type": "debt_schedule",
+  "period_start": "2024-04-01",
+  "period_end": "2025-03-31",
+  "obligations": [
+    {
+      "obligation_id": "TL-001",
+      "lender": "Synthetic Bank Ltd",
+      "installment": "1140000",
+      "outstanding": "1500000",
+      "period": "2024-04-01/2025-03-31"
+    }
+  ]
+}

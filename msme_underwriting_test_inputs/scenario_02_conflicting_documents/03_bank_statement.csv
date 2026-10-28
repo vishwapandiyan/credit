@@ -1,0 +1,14 @@
+date,description,debit,credit,balance
+2024-04-01,Opening Balance,0,0,600000
+2024-04-15,Customer Payment - Delta Motors,0,480000,1080000
+2024-05-20,Supplier Payment - Metal Works,350000,0,730000
+2024-06-14,Customer Payment - Delta Motors,0,510000,1240000
+2024-07-05,Salary Payment,280000,0,960000
+2024-08-18,Customer Payment - Omega Fleet,0,440000,1400000
+2024-09-30,Supplier Payment - Metal Works,450000,0,950000
+2024-10-12,Customer Payment - Delta Motors,0,400000,1350000
+2024-11-22,Rent Payment,150000,0,1200000
+2024-12-14,Customer Payment - Omega Fleet,0,380000,1580000
+2025-01-18,Supplier Payment - Metal Works,420000,0,1160000
+2025-02-10,Customer Payment - Delta Motors,0,360000,1520000
+2025-03-30,Other Operating Expenses,570000,0,950000

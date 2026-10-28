@@ -991,7 +991,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         <input
                           type="file"
                           multiple
-                          accept=".pdf,.csv,.json,.html,.xml"
+                          accept=".pdf,.csv,.json,.html,.xml,.xlsx,.xls,.png,.jpg,.jpeg,.webp"
                           className="hidden"
                           disabled={uploading}
                           onChange={(e) => handleDocumentUpload(e.target.files)}

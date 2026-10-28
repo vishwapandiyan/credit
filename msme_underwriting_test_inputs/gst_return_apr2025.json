@@ -2,127 +2,128 @@
   "document_type": "gst_return",
   "return_type": "GSTR-3B",
   "gstin": "27ABCDE1234F1Z5",
-  "legal_name": "Vish Enterprises",
-  "trade_name": "Vish Trading Co",
+  "legal_name": "Aarav Precision Components (Synthetic)",
+  "trade_name": "Aarav Precision Components",
   "return_period": "042025",
   "filing_date": "2025-05-20",
   "financial_year": "2024-25",
+  "note": "Synthetic monthly GSTR-3B filing for March 2025 (the last month of FY2024-25), consistent with 02_gst_returns_FY2024-25.json's annual reconciliation for the same entity and GSTIN.",
   "outward_supplies": {
     "taxable_supplies": {
       "intra_state": {
-        "taxable_value": 3200000,
+        "taxable_value_component": 800000,
         "integrated_tax": 0,
-        "central_tax": 144000,
-        "state_tax": 144000,
+        "central_tax": 72000,
+        "state_tax": 72000,
         "cess": 0
       },
       "inter_state": {
-        "taxable_value": 800000,
-        "integrated_tax": 144000,
+        "taxable_value_component": 200000,
+        "integrated_tax": 36000,
         "central_tax": 0,
         "state_tax": 0,
         "cess": 0
       }
     },
     "zero_rated_supplies": {
-      "taxable_value": 0,
+      "taxable_value_component": 0,
       "integrated_tax": 0
     },
-    "exempt_supplies": 50000,
-    "total_turnover": 4050000
+    "exempt_supplies": 0,
+    "total_turnover": 1000000
   },
   "inward_supplies": {
     "inputs": {
       "intra_state": {
-        "taxable_value": 2100000,
+        "taxable_value_component": 520000,
         "integrated_tax": 0,
-        "central_tax": 94500,
-        "state_tax": 94500,
+        "central_tax": 46800,
+        "state_tax": 46800,
         "cess": 0
       },
       "inter_state": {
-        "taxable_value": 400000,
-        "integrated_tax": 72000,
+        "taxable_value_component": 80000,
+        "integrated_tax": 14400,
         "central_tax": 0,
         "state_tax": 0,
         "cess": 0
       }
     },
     "capital_goods": {
-      "taxable_value": 0,
+      "taxable_value_component": 0,
       "integrated_tax": 0,
       "central_tax": 0,
       "state_tax": 0
     },
     "input_services": {
       "intra_state": {
-        "taxable_value": 200000,
+        "taxable_value_component": 40000,
         "integrated_tax": 0,
-        "central_tax": 18000,
-        "state_tax": 18000
+        "central_tax": 3600,
+        "state_tax": 3600
       },
       "inter_state": {
-        "taxable_value": 100000,
-        "integrated_tax": 18000
+        "taxable_value_component": 20000,
+        "integrated_tax": 3600
       }
     }
   },
   "itc_claimed": {
     "itc_on_inputs": {
-      "integrated_tax": 90000,
-      "central_tax": 112500,
-      "state_tax": 112500,
+      "integrated_tax": 18000,
+      "central_tax": 50400,
+      "state_tax": 50400,
       "cess": 0
     },
     "total_itc_claimed": {
-      "integrated_tax": 90000,
-      "central_tax": 112500,
-      "state_tax": 112500,
+      "integrated_tax": 18000,
+      "central_tax": 50400,
+      "state_tax": 50400,
       "cess": 0
     }
   },
   "tax_payable": {
-    "integrated_tax": 54000,
-    "central_tax": 31500,
-    "state_tax": 31500,
+    "integrated_tax": 18000,
+    "central_tax": 21600,
+    "state_tax": 21600,
     "cess": 0,
     "interest": 0,
     "late_fee": 0,
-    "total": 117000
+    "total": 61200
   },
   "tax_paid": {
-    "integrated_tax": 54000,
-    "central_tax": 31500,
-    "state_tax": 31500,
+    "integrated_tax": 18000,
+    "central_tax": 21600,
+    "state_tax": 21600,
     "cess": 0,
     "interest": 0,
     "late_fee": 0,
-    "total": 117000,
+    "total": 61200,
     "payment_date": "2025-05-20",
     "payment_mode": "Internet Banking"
   },
   "hsn_summary": [
     {
-      "hsn_code": "6109",
-      "description": "T-shirts, singlets and other vests",
+      "hsn_code": "8466",
+      "description": "Precision machine tool parts and components",
       "uqc": "PCS",
-      "total_quantity": 5000,
-      "total_value": 2500000,
-      "taxable_value": 2500000,
+      "total_quantity": 500,
+      "total_value": 700000,
+      "taxable_value_component": 700000,
       "integrated_tax_amount": 0,
-      "central_tax_amount": 112500,
-      "state_tax_amount": 112500
+      "central_tax_amount": 63000,
+      "state_tax_amount": 63000
     },
     {
-      "hsn_code": "6203",
-      "description": "Men's suits, ensembles, jackets",
+      "hsn_code": "8483",
+      "description": "Transmission shafts and precision gears",
       "uqc": "PCS",
-      "total_quantity": 2000,
-      "total_value": 1500000,
-      "taxable_value": 1500000,
-      "integrated_tax_amount": 144000,
-      "central_tax_amount": 31500,
-      "state_tax_amount": 31500
+      "total_quantity": 200,
+      "total_value": 300000,
+      "taxable_value_component": 300000,
+      "integrated_tax_amount": 36000,
+      "central_tax_amount": 9000,
+      "state_tax_amount": 9000
     }
   ],
   "status": "Filed",
