@@ -27,7 +27,29 @@ import { deskAuthHeaders, deskJsonHeaders } from '../../lib/deskAuth';
 /** Auth headers plus JSON Content-Type, for normal JSON request bodies. */
 export const deskHeaders = deskJsonHeaders;
 
-/** JSON fetch that surfaces the backend's `detail` message on failure. */
+/**
+ * Error from a desk API call, carrying the backend's `detail` unchanged.
+ *
+ * FastAPI validation handlers return `detail` as an array of field errors, not
+ * a string. The previous implementation collapsed anything non-string to
+ * `response.statusText`, so a 422 listing exactly which thresholds were out of
+ * range surfaced to the user as "Unprocessable Entity". Callers that only want
+ * a sentence still read `.message`; callers that can mark individual fields
+ * read `.detail`.
+ */
+export class DeskApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(message: string, status: number, detail: unknown) {
+    super(message);
+    this.name = 'DeskApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** JSON fetch that surfaces the backend's `detail` on failure. */
 export async function deskFetch<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -37,7 +59,12 @@ export async function deskFetch<T = unknown>(path: string, options: RequestInit 
   const body = text ? JSON.parse(text) : {};
   if (!response.ok) {
     const detail = (body as { detail?: unknown }).detail;
-    throw new Error(typeof detail === 'string' ? detail : response.statusText);
+    const message = typeof detail === 'string'
+      ? detail
+      : Array.isArray(detail) && typeof detail[0]?.message === 'string'
+        ? String(detail[0].message)
+        : response.statusText;
+    throw new DeskApiError(message, response.status, detail);
   }
   return body as T;
 }

@@ -94,8 +94,12 @@ export default function Dashboard({ onNavigateToAgentic, onLogout }: DashboardPr
           {section === 'home' && <HomeDashboard onOpenCase={onNavigateToAgentic} />}
           {section === 'analytics' && <AnalyticsDashboard />}
           {section === 'cases' && <CaseManagement onOpenCase={onNavigateToAgentic} />}
+          {/* The policy console is a two-column working surface, so it takes
+              the full content width rather than the narrow reading measure the
+              profile page uses. Capped so the impact panel does not drift
+              away from the controls on an ultrawide display. */}
           {section === 'agent' && (
-            <div className="p-6 max-w-5xl">
+            <div className="px-5 py-4 max-w-[1600px]">
               <AgentConfiguration />
             </div>
           )}

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, asdict
 from decimal import Decimal
 
@@ -64,6 +65,22 @@ class Knob:
     affects: tuple[str, ...]
     #: One line on why the default is the default.
     rationale: str
+    # --- Real wiring, for the impact preview -------------------------------
+    # These are not descriptive copy. They name the policy rules this knob
+    # actually re-thresholds, the pipeline stages that read it, and the
+    # formulas whose *acceptability* it judges. The formula itself is never
+    # altered by a profile — utils/msme_calculations.py stays pure arithmetic
+    # with no pass/fail anywhere in it — so a threshold change can move a
+    # verdict but can never change a computed ratio.
+    #: policy rule ids in policies/*.yaml that this knob re-thresholds.
+    rules: tuple[str, ...] = ()
+    #: pipeline stage names that read this knob. Matches the case pipeline.
+    agents: tuple[str, ...] = ()
+    #: formula_ids whose acceptability this knob decides.
+    formulas: tuple[str, ...] = ()
+    #: True when the knob gates whether a figure is computed at all, rather
+    #: than whether a computed figure is acceptable.
+    gates_computation: bool = False
 
 
 KNOBS: tuple[Knob, ...] = (
@@ -84,6 +101,9 @@ KNOBS: tuple[Knob, ...] = (
         affects=("The hard policy check", "Whether an amount is sized at all", "Credit grade"),
         rationale="1.25 means operating cash covers debt service 1.25 times over, "
                   "the common floor for working-capital facilities.",
+        rules=("min_dscr",),
+        agents=("credit_policy", "cashflow_repayment", "appraisal"),
+        formulas=("dscr_operating_cash_over_debt_service",),
     ),
     Knob(
         key="min_current_ratio",
@@ -101,6 +121,9 @@ KNOBS: tuple[Knob, ...] = (
                  "a clean recommendation.",
         affects=("A warning-level check", "Credit grade", "Whether the full lending multiple applies"),
         rationale="1.20 leaves a fifth of headroom over current liabilities.",
+        rules=("min_current_ratio",),
+        agents=("credit_policy", "appraisal"),
+        formulas=("current_ratio",),
     ),
     Knob(
         key="unresolved_tolerance",
@@ -119,6 +142,9 @@ KNOBS: tuple[Knob, ...] = (
         affects=("The reconciliation exception", "Credit grade"),
         rationale="5% of reported sales is the usual materiality line for "
                   "unreconciled credits.",
+        rules=("unresolved_mismatch",),
+        agents=("credit_policy", "reconciliation", "appraisal"),
+        formulas=("unresolved_ratio",),
     ),
     Knob(
         key="wc_multiple_clear",
@@ -136,6 +162,7 @@ KNOBS: tuple[Knob, ...] = (
         affects=("Sanctionable amount", "Eligibility ceiling", "Estimated EMI"),
         rationale="3.5 months of banked credits sits mid-band in the three-to-four "
                   "month working-capital convention.",
+        agents=("appraisal",),
     ),
     Knob(
         key="wc_multiple_conditional",
@@ -153,6 +180,7 @@ KNOBS: tuple[Knob, ...] = (
                  "flagged one widens.",
         affects=("Sanctionable amount on approve-with-conditions", "Estimated EMI"),
         rationale="3.0 applies a half-month haircut against the clean multiple.",
+        agents=("appraisal",),
     ),
     Knob(
         key="min_statement_coverage",
@@ -171,6 +199,10 @@ KNOBS: tuple[Knob, ...] = (
         affects=("Whether debt service cover is computable", "Document requests", "Case status"),
         rationale="70% of the expected months is enough to compute debt service with "
                   "reasonable confidence.",
+        rules=("min_dscr",),
+        agents=("cashflow_repayment", "credit_policy", "appraisal"),
+        formulas=("dscr_operating_cash_over_debt_service",),
+        gates_computation=True,
     ),
     Knob(
         key="grade_band_a",
@@ -186,6 +218,7 @@ KNOBS: tuple[Knob, ...] = (
         lowering="More files reach grade A.",
         affects=("Credit grade",),
         rationale="90% of policy checks passing.",
+        agents=("credit_policy",),
     ),
     Knob(
         key="grade_band_b",
@@ -201,6 +234,7 @@ KNOBS: tuple[Knob, ...] = (
         lowering="More files reach grade B.",
         affects=("Credit grade",),
         rationale="70% of policy checks passing.",
+        agents=("credit_policy",),
     ),
     Knob(
         key="grade_band_c",
@@ -216,6 +250,7 @@ KNOBS: tuple[Knob, ...] = (
         lowering="Grade D becomes rarer.",
         affects=("Credit grade",),
         rationale="50% of policy checks passing.",
+        agents=("credit_policy",),
     ),
 )
 
@@ -309,6 +344,77 @@ def _clamp(knob: Knob, raw) -> float:
     return max(knob.minimum, min(knob.maximum, value))
 
 
+def validate(values: dict | None) -> list[dict]:
+    """
+    Reject bad input rather than quietly clamping it.
+
+    `resolve` clamps, which is right when *reading* a stored profile — a knob
+    whose permitted range narrowed in a later release should still produce a
+    usable number rather than an exception. But on write, silently turning an
+    administrator's 99 into 2.0 and reporting success is indefensible on a
+    lending console: they would leave believing the floor is 99.
+
+    Returns a list of {field, message}. Empty means the input is acceptable.
+    Cross-field rules are checked here too, because a profile can be
+    in-range on every individual knob and still be incoherent.
+    """
+    supplied = values or {}
+    errors: list[dict] = []
+
+    for knob in KNOBS:
+        if knob.key not in supplied:
+            continue  # absent means "leave at current/default", not invalid
+        raw = supplied[knob.key]
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            errors.append({"field": knob.key, "message": f"{knob.label} must be a number."})
+            continue
+        if value != value or value in (float("inf"), float("-inf")):
+            errors.append({"field": knob.key, "message": f"{knob.label} must be a real number."})
+            continue
+        if value < knob.minimum or value > knob.maximum:
+            errors.append({
+                "field": knob.key,
+                "message": (
+                    f"{knob.label} must be between {knob.minimum:g} and {knob.maximum:g}. "
+                    f"You entered {value:g}."
+                ),
+            })
+
+    if errors:
+        # Cross-field checks on out-of-range numbers would produce confusing
+        # secondary messages, so stop here.
+        return errors
+
+    merged = {knob.key: float(supplied.get(knob.key, knob.default)) for knob in KNOBS}
+
+    # A flagged file must never be sized more generously than a clean one.
+    if merged["wc_multiple_conditional"] > merged["wc_multiple_clear"]:
+        errors.append({
+            "field": "wc_multiple_conditional",
+            "message": (
+                "The with-conditions multiple cannot exceed the all-clear multiple. "
+                "That would size a file carrying unresolved warnings more generously "
+                "than a clean one."
+            ),
+        })
+
+    # Grade bands have to descend, or a pass rate falls into two bands at once.
+    if merged["grade_band_a"] <= merged["grade_band_b"]:
+        errors.append({
+            "field": "grade_band_a",
+            "message": "The grade A threshold must sit above the grade B threshold.",
+        })
+    if merged["grade_band_b"] <= merged["grade_band_c"]:
+        errors.append({
+            "field": "grade_band_b",
+            "message": "The grade B threshold must sit above the grade C threshold.",
+        })
+
+    return errors
+
+
 def resolve(values: dict | None) -> dict[str, float]:
     """Fill a partial set of knob values out to a complete, in-range profile."""
     supplied = values or {}
@@ -329,8 +435,10 @@ def default_profile() -> dict:
     return {
         "template": "balanced",
         "values": resolve(TEMPLATES["balanced"]["values"]),
+        "version": 0,
         "updated_at": None,
         "updated_by": None,
+        "note": None,
     }
 
 
@@ -343,35 +451,86 @@ def active_profile() -> dict:
     return {
         "template": saved.get("template") or matching_template(values) or "custom",
         "values": values,
+        # Version 0 is "never configured", i.e. shipped defaults. Profiles
+        # saved before versioning existed read as 1.
+        "version": int(saved.get("version") or 1),
         "updated_at": saved.get("updated_at"),
         "updated_by": saved.get("updated_by"),
+        "note": saved.get("note"),
     }
 
 
-def save_profile(template: str, values: dict | None, actor: str) -> dict:
+#: History is capped. This is an operator audit trail for a settings screen,
+#: not the statutory record — that lives on each case, which carries its own
+#: immutable snapshot of the numbers it was judged against.
+HISTORY_LIMIT = 50
+
+
+def save_profile(template: str, values: dict | None, actor: str, note: str | None = None) -> dict:
     """
-    Persist the desk's choice.
+    Persist the desk's choice as a new configuration version.
 
     A named template always stores that template's canonical numbers, so
     selecting "Conservative" can never drift from what the card describes.
     Only "custom" carries hand-entered values.
+
+    Raises ValueError when the input is invalid; callers surface that as 422
+    rather than saving a clamped approximation.
     """
     if template in TEMPLATES:
         resolved = resolve(TEMPLATES[template]["values"])
         label = template
     else:
+        errors = validate(values)
+        if errors:
+            raise ValueError(json.dumps(errors))
         resolved = resolve(values)
         # Hand-entered values that happen to land exactly on a template are
         # recorded as that template rather than as a custom profile.
         label = matching_template(resolved) or "custom"
+
+    previous = active_profile()
+    changed = sorted(
+        knob.key for knob in KNOBS
+        if abs(resolved[knob.key] - previous["values"][knob.key]) > 1e-9
+    )
+
+    store = get_store()
+    saved = store.get_risk_profile() or {}
+    history = list(saved.get("history") or [])
+    version = int(previous["version"]) + 1
+
+    history.append({
+        "version": version,
+        "template": label,
+        "values": resolved,
+        "changed": changed,
+        "changed_from": {key: previous["values"][key] for key in changed},
+        "previous_template": previous["template"],
+        "previous_version": previous["version"],
+        "at": now_iso(),
+        "by": actor,
+        "note": (note or "").strip() or None,
+    })
+
     record = {
         "template": label,
         "values": resolved,
+        "version": version,
         "updated_at": now_iso(),
         "updated_by": actor,
+        "note": (note or "").strip() or None,
+        "history": history[-HISTORY_LIMIT:],
     }
-    get_store().save_risk_profile(record)
+    store.save_risk_profile(record)
     return active_profile()
+
+
+def history() -> list[dict]:
+    """Newest first. Who changed what, when, and from what."""
+    saved = get_store().get_risk_profile() or {}
+    entries = list(saved.get("history") or [])
+    return list(reversed(entries))
 
 
 def profile_for_case(case: dict) -> dict[str, float]:
@@ -394,6 +553,9 @@ def snapshot_onto_case(case: dict) -> dict:
     case["risk_profile"] = {
         "template": profile["template"],
         "values": profile["values"],
+        # The configuration version is what makes an old appraisal auditable:
+        # it ties the case back to a specific entry in the change history.
+        "config_version": profile["version"],
         "stamped_at": now_iso(),
     }
     return case["risk_profile"]
@@ -791,3 +953,146 @@ async def review_profile(values: dict) -> dict:
             "source": "unavailable",
             "fingerprint": fingerprint,
         }
+
+
+# ---------------------------------------------------------------------------
+# Who may change this
+# ---------------------------------------------------------------------------
+#
+# The desk's token hardcodes role "officer" (msme/desk_auth.py::issue_token),
+# so there is no administrator role to check. Rather than pretend one exists,
+# permission is an explicit allowlist of officer ids in MSME_POLICY_ADMINS.
+#
+# Unset in development means everyone may edit, so local work and the existing
+# tests keep running. Unset in any other environment means nobody may edit —
+# failing closed, because an unconfigured allowlist on a deployed lending
+# console must not grant the whole desk the ability to re-price risk.
+
+
+def policy_admins() -> list[str]:
+    raw = os.getenv("MSME_POLICY_ADMINS", "")
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def is_policy_admin(actor: str) -> bool:
+    allowlist = policy_admins()
+    if allowlist:
+        return actor in allowlist
+    return os.getenv("APP_ENV", "development") == "development"
+
+
+def permission_note() -> str:
+    allowlist = policy_admins()
+    if allowlist:
+        return "Changes are restricted to named policy administrators."
+    if os.getenv("APP_ENV", "development") == "development":
+        return "Development environment: any signed-in officer may change these settings."
+    return (
+        "No policy administrators are configured, so these settings are locked. "
+        "Set MSME_POLICY_ADMINS to enable editing."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Which checks and agents a change actually touches
+# ---------------------------------------------------------------------------
+
+
+def active_policy_version() -> str | None:
+    """The rule document currently in force."""
+    try:
+        from msme.agent_policy import load_policy
+        return load_policy(None).get("policy_version")
+    except Exception:
+        return None
+
+
+def _rule_index() -> dict[str, dict]:
+    try:
+        from msme.agent_policy import load_policy
+        rules = load_policy(None).get("rules") or []
+    except Exception:
+        return {}
+    return {rule.get("id"): rule for rule in rules if rule.get("id")}
+
+
+#: Officer-facing names for the pipeline stages, matching the case page.
+AGENT_LABEL: dict[str, str] = {
+    "document_intelligence": "Document intelligence",
+    "financial_analysis": "Financial analysis",
+    "reconciliation": "Reconciliation",
+    "cashflow_repayment": "Cash flow and repayment",
+    "credit_policy": "Credit policy",
+    "appraisal": "Appraisal memo",
+}
+
+
+def affected(candidate: dict | None, baseline: dict | None = None) -> dict:
+    """
+    The policy checks, agents and formulas that a pending change reaches.
+
+    Derived from the knob registry's real wiring plus the live rule document,
+    so a check appears here only because a changed knob genuinely
+    re-thresholds it. Nothing is invented for display.
+    """
+    after = resolve(candidate)
+    before = resolve(baseline) if baseline is not None else active_profile()["values"]
+    rules = _rule_index()
+
+    moved = [knob for knob in KNOBS if abs(after[knob.key] - before[knob.key]) > 1e-9]
+
+    checks: dict[str, dict] = {}
+    agents: set[str] = set()
+    formulas: set[str] = set()
+
+    for knob in moved:
+        agents.update(knob.agents)
+        formulas.update(knob.formulas)
+        for rule_id in knob.rules:
+            rule = rules.get(rule_id) or {}
+            entry = checks.setdefault(rule_id, {
+                "rule_id": rule_id,
+                # The YAML description embeds the baseline number in prose
+                # ("...at least 1.25 times"), so it goes stale the moment a
+                # threshold moves. `metric` is the stable part; the console
+                # shows the real from/to beside it rather than this sentence.
+                "metric": rule.get("metric") or rule.get("formula_id") or rule_id,
+                "description": rule.get("description") or rule_id,
+                "operator": rule.get("operator"),
+                "severity": rule.get("severity"),
+                "formula_id": rule.get("formula_id"),
+                "threshold_from": None,
+                "threshold_to": None,
+                "via": [],
+                "gated": False,
+            })
+            entry["via"].append(knob.label)
+            if knob.key in RULE_KNOB.values() and RULE_KNOB.get(rule_id) == knob.key:
+                entry["threshold_from"] = _format_threshold(knob.key, before[knob.key])
+                entry["threshold_to"] = _format_threshold(knob.key, after[knob.key])
+            if knob.gates_computation:
+                entry["gated"] = True
+
+    return {
+        "changed_knobs": [
+            {
+                "key": knob.key,
+                "label": knob.label,
+                "group": knob.group,
+                "from": before[knob.key],
+                "to": after[knob.key],
+                "unit": knob.unit,
+                "stricter": (knob.stricter == "up") == (after[knob.key] > before[knob.key]),
+            }
+            for knob in moved
+        ],
+        "checks": list(checks.values()),
+        "agents": [
+            {"name": name, "label": AGENT_LABEL.get(name, name)}
+            for name in sorted(agents, key=lambda n: list(AGENT_LABEL).index(n) if n in AGENT_LABEL else 99)
+        ],
+        "formulas": sorted(formulas),
+        # Stated explicitly because it is the single most important property of
+        # this screen: a profile moves thresholds, never arithmetic.
+        "formulas_unchanged": True,
+    }

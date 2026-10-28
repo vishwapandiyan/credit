@@ -16,13 +16,19 @@ from msme.risk_profile import (
     GROUP_ORDER,
     TEMPLATE_ORDER,
     TEMPLATES,
+    active_policy_version,
     active_profile,
+    affected,
     grading_ladder,
+    history,
+    is_policy_admin,
     knob_catalogue,
+    permission_note,
     resolve,
     review_profile,
     save_profile,
     simulate,
+    validate,
 )
 from msme.integrations import benchmark_view, bureau_status
 from msme.orchestrator import analyze_case, assist_case
@@ -363,57 +369,91 @@ def metrics(request: Request):
 # side effect of loading or saving.
 
 
+def _rule_count() -> int:
+    try:
+        return len(load_policy(None).get("rules") or [])
+    except (ValueError, OSError):
+        return 0
+
+
+def policy_admin_actor(request: Request) -> str:
+    """Officer identity, further required to be a policy administrator."""
+    actor = officer_actor(request)
+    if not is_policy_admin(actor):
+        raise HTTPException(
+            status_code=403,
+            detail="Changing lending policy requires a policy administrator.",
+        )
+    return actor
+
+
 @desk_router.get("/risk-profile")
 def get_risk_profile(request: Request):
-    officer_actor(request)
+    actor = officer_actor(request)
     profile = active_profile()
-    try:
-        rule_count = len((load_policy(None).get("rules") or []))
-    except ValueError:
-        rule_count = 0
     return {
         "active": profile,
         "templates": [TEMPLATES[name] for name in TEMPLATE_ORDER],
         "knobs": knob_catalogue(profile["values"]),
         "groups": list(GROUP_ORDER),
-        "grading": grading_ladder(profile["values"], rule_count),
+        "grading": grading_ladder(profile["values"], _rule_count()),
+        "policy_version": active_policy_version(),
+        "can_edit": is_policy_admin(actor),
+        "permission_note": permission_note(),
+        "history": history(),
     }
 
 
 @desk_router.put("/risk-profile")
 def put_risk_profile(payload: dict, request: Request):
-    actor = officer_actor(request)
-    template = (payload or {}).get("template") or "custom"
-    saved = save_profile(template, (payload or {}).get("values"), actor)
+    actor = policy_admin_actor(request)
+    body = payload or {}
+    template = body.get("template") or "custom"
     try:
-        rule_count = len((load_policy(None).get("rules") or []))
-    except ValueError:
-        rule_count = 0
+        saved = save_profile(template, body.get("values"), actor, body.get("note"))
+    except ValueError as exc:
+        # save_profile serialises field-level errors so the console can mark
+        # the offending inputs rather than showing one opaque message.
+        try:
+            errors = json.loads(str(exc))
+        except json.JSONDecodeError:
+            errors = [{"field": None, "message": str(exc)}]
+        raise HTTPException(status_code=422, detail=errors) from exc
     return {
         "active": saved,
         "knobs": knob_catalogue(saved["values"]),
-        "grading": grading_ladder(saved["values"], rule_count),
+        "grading": grading_ladder(saved["values"], _rule_count()),
+        "policy_version": active_policy_version(),
+        "history": history(),
     }
 
 
 @desk_router.post("/risk-profile/preview")
 def preview_risk_profile(payload: dict, request: Request):
     """
-    What a candidate profile would change, replayed over real stored cases.
-    Deterministic arithmetic — no model call.
+    What a candidate profile would change: the policy checks and agents it
+    reaches, plus a replay over real stored cases. Deterministic arithmetic —
+    no model call. Validation errors come back here too, so the console can
+    flag bad input before an administrator tries to save it.
     """
     officer_actor(request)
-    values = resolve((payload or {}).get("values"))
-    try:
-        rule_count = len((load_policy(None).get("rules") or []))
-    except ValueError:
-        rule_count = 0
+    supplied = (payload or {}).get("values")
+    errors = validate(supplied)
+    values = resolve(supplied)
     return {
         "values": values,
+        "errors": errors,
         "knobs": knob_catalogue(values),
-        "grading": grading_ladder(values, rule_count),
-        "impact": simulate(values),
+        "grading": grading_ladder(values, _rule_count()),
+        "affected": affected(values),
+        "impact": None if errors else simulate(values),
     }
+
+
+@desk_router.get("/risk-profile/history")
+def get_risk_profile_history(request: Request):
+    officer_actor(request)
+    return {"history": history(), "policy_version": active_policy_version()}
 
 
 @desk_router.post("/risk-profile/review")
