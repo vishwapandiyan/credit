@@ -1,274 +1,340 @@
-import { useEffect, useState } from 'react';
-import {
-  FileText,
-  Calculator,
-  ScanSearch,
-  Wallet,
-  ClipboardCheck,
-  FileSignature,
-  Gavel,
-  ArrowRight,
-  CircleCheck,
-  Circle,
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ShieldCheck, Repeat, UserRoundCheck, Upload, SearchCheck, FileSignature } from 'lucide-react';
+import { LandingNavbar } from '../components/landing/LandingNavbar';
+import { AgentOrbit } from '../components/landing/AgentOrbit';
+import { AgentShowcaseControls } from '../components/landing/AgentShowcaseControls';
+import { HeroWaves } from '../components/landing/HeroWaves';
+import { FeatureStrip } from '../components/landing/FeatureStrip';
+import { UseCases } from '../components/landing/UseCases';
+import { DemoRequestModal } from '../components/landing/DemoRequestModal';
+import { AGENTS } from '../components/landing/agents';
+import { AUTO_ADVANCE_MS } from '../components/landing/orbitTiming';
+import { useReducedMotion } from '../lib/motion';
 
-const PIPELINE_STAGES = [
-  {
-    icon: FileText,
-    name: 'Intake',
-    copy: 'Business details, requested amount, tenure, and reporting period are recorded against a case file.',
-  },
-  {
-    icon: ScanSearch,
-    name: 'Documents',
-    copy: 'Bank statements, GST returns, ITR, and financial statements are parsed. Unreadable fields are marked unreadable, not guessed.',
-  },
-  {
-    icon: Calculator,
-    name: 'Financials',
-    copy: 'Around 60 standard ratios are computed from the extracted fields. A ratio with a missing input says exactly which field is missing — it does not show zero.',
-  },
-  {
-    icon: ClipboardCheck,
-    name: 'Reconciliation',
-    copy: 'Reported turnover is checked against bank credits. Unexplained gaps are flagged as findings, not assumed to be fraud or assumed to be fine.',
-  },
-  {
-    icon: Wallet,
-    name: 'Cash flow',
-    copy: 'DSCR and repayment scenarios are built from the same ledger data. If bank coverage is too thin to trust, DSCR is held back rather than estimated from a partial month.',
-  },
-  {
-    icon: Gavel,
-    name: 'Policy',
-    copy: 'One versioned policy file is applied deterministically against the computed ratios. The policy engine does not sanction or reject — it reports pass, fail, or missing.',
-  },
-  {
-    icon: FileSignature,
-    name: 'Memo',
-    copy: 'A credit appraisal memo is drafted with every figure traceable back to its source document and formula.',
-  },
-  {
-    icon: CircleCheck,
-    name: 'Decision',
-    copy: 'The officer sees the requested amount, the system-computed eligibility ceiling, and the policy outcomes — then records approve, reject, or further review. Nothing is auto-approved.',
-  },
-];
+// ---------------------------------------------------------------------------
+// Marketing surface for the underwriting desk.
+//
+// Structure is two fields with an animated seam: a deep ink hero where glass
+// panels have something to refract, and the warm-white body for reading. That
+// division is what gives the page depth — the previous version placed every
+// element on one flat cream background at the same elevation, so nothing could
+// read as foreground and no amount of borders fixed it.
+//
+// Copy and ornament deliberately avoid the house style of generated pages:
+// no tracked-out caps eyebrow above the headline, no single phrase recoloured
+// inside it, no arrow glued to button labels, and no row of identical cards
+// repeated down the page. Hierarchy comes from scale, weight and elevation.
+// ---------------------------------------------------------------------------
 
-const PREVIEW_STAGES = PIPELINE_STAGES.map((s) => s.name);
-
-// A small, honest preview of the real case stepper — cycles through the
-// actual 8 stages so the hero shows what the product does instead of a
-// decorative abstract animation. Purely illustrative (demo timing, not a
-// live case), but the stage list and sequence match AgenticUnderwriting.tsx.
-function LivePipelinePreview() {
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % (PREVIEW_STAGES.length + 1));
-    }, 1100);
-    return () => clearInterval(interval);
-  }, []);
-
-  return (
-    <div className="glass-card rounded-2xl border border-border/60 p-6 shadow-lg w-full max-w-sm">
-      <div className="flex items-center justify-between mb-5">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-          Case pipeline
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse-slow" />
-          Sample case
-        </span>
-      </div>
-      <div className="space-y-1">
-        {PREVIEW_STAGES.map((name, idx) => {
-          const isComplete = idx < activeIndex;
-          const isActive = idx === activeIndex;
-          return (
-            <div
-              key={name}
-              className={`flex items-center gap-3 px-2.5 py-2 rounded-lg transition-colors duration-500 ${
-                isActive ? 'bg-primary/10' : ''
-              }`}
-            >
-              <span className="relative flex-shrink-0 w-4 h-4">
-                {isComplete ? (
-                  <CircleCheck className="w-4 h-4 text-success animate-scale-in" />
-                ) : isActive ? (
-                  <span className="block w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                ) : (
-                  <Circle className="w-4 h-4 text-muted-foreground/40" />
-                )}
-              </span>
-              <span
-                className={`text-sm transition-colors duration-500 ${
-                  isComplete
-                    ? 'text-foreground'
-                    : isActive
-                      ? 'text-foreground font-medium'
-                      : 'text-muted-foreground/60'
-                }`}
-              >
-                {name}
-              </span>
-              {isActive && (
-                <span className="ml-auto text-[10px] font-mono text-primary animate-pulse-slow">
-                  running
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-5 pt-4 border-t border-border/60 text-xs text-muted-foreground leading-relaxed">
-        Every real case runs this same sequence — this loop just replays it for demonstration.
-      </div>
-    </div>
-  );
+function scrollToSection(href: string) {
+  document.querySelector(href)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 export default function MsmeLandingPage({ onEnter }: { onEnter: () => void }) {
-  const [hoveredStage, setHoveredStage] = useState<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const total = AGENTS.length;
+
+  const goTo = useCallback((index: number) => {
+    setActiveIndex(((index % total) + total) % total);
+  }, [total]);
+
+  // Auto-advance the agent read-out, independent of the orbit's own rotation.
+  // Pauses while the pointer is over the showcase and never runs at all when
+  // reduced motion is requested.
+  useEffect(() => {
+    if (paused || reducedMotion) return;
+    const id = setInterval(() => setActiveIndex((prev) => (prev + 1) % total), AUTO_ADVANCE_MS);
+    return () => clearInterval(id);
+  }, [paused, reducedMotion, total]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-primary-light/30 to-secondary-light/20">
-      {/* Nav */}
-      <nav className="border-b border-border bg-card/60 backdrop-blur-xl sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <Gavel className="w-4 h-4 text-primary-foreground" />
-            </div>
-            <span className="font-display font-semibold text-foreground">MSME Underwriting Desk</span>
-          </div>
-          <button
-            onClick={onEnter}
-            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-          >
-            Sign in
-          </button>
-        </div>
-      </nav>
+    <div id="top" style={{ backgroundColor: 'var(--brand-warm-white)' }}>
+      <LandingNavbar onSignIn={onEnter} onRequestDemo={() => setDemoOpen(true)} />
 
-      {/* Hero */}
-      <section className="max-w-6xl mx-auto px-6 pt-16 pb-14 md:pt-24 md:pb-20">
-        <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-8">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary/10 border border-secondary/20 text-xs font-medium text-secondary mb-6">
-              Working capital underwriting, for officers
-            </div>
-            <h1 className="font-display text-4xl md:text-5xl font-bold text-foreground leading-[1.15] mb-5">
-              A credit file your officer can actually check, line by line.
-            </h1>
-            <p className="text-lg text-muted-foreground leading-relaxed mb-8">
-              Upload a working capital application's documents and the desk runs the same eight
-              steps a credit officer would: extract the numbers, compute the ratios, reconcile
-              turnover against the bank, check DSCR, apply one policy file, draft the memo — and
-              stop. The sanction decision is recorded by the officer, not the software.
-            </p>
-            <div className="flex flex-wrap items-center gap-4">
-              <button
-                onClick={onEnter}
-                className="px-5 py-3 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors inline-flex items-center gap-2"
+      {/* ---------------- Hero: ink field + glass ---------------- */}
+      <section className="ink-field ink-grain relative overflow-hidden">
+        <div className="relative z-10 max-w-[1320px] mx-auto px-6 pt-[128px] pb-8 md:pt-[150px] md:pb-10">
+          <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,540px)] gap-14 lg:gap-10 items-center">
+            {/* Left: the claim */}
+            <div>
+              <h1
+                className="font-bold leading-[1.02] mb-7"
+                style={{
+                  fontSize: 'clamp(2.6rem, 5.2vw, 4.6rem)',
+                  letterSpacing: '-0.035em',
+                  color: 'var(--brand-warm-white)',
+                }}
               >
-                Open the desk
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <span className="text-sm text-muted-foreground">
-                No card, no signup form — this is an internal tool.
-              </span>
-            </div>
-          </div>
+                Seven agents read the file.
+                <span className="block mt-2" style={{ color: 'rgba(255,252,245,0.52)' }}>
+                  One officer signs it.
+                </span>
+              </h1>
 
-          <div className="flex-shrink-0 w-full lg:w-auto flex justify-center lg:justify-end">
-            <LivePipelinePreview />
-          </div>
-        </div>
-      </section>
-
-      {/* What it won't do */}
-      <section className="max-w-6xl mx-auto px-6 pb-14">
-        <div className="glass-card rounded-xl border border-border/60 p-6 md:p-8">
-          <h2 className="font-display text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-4">
-            Three things this is deliberately not
-          </h2>
-          <div className="grid md:grid-cols-3 gap-6">
-            <div>
-              <div className="text-base font-semibold text-foreground mb-1.5">Not an auto-approval engine</div>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Policy checks report pass, fail, or missing. A missing DSCR is never treated as a passed one,
-                and no case reaches "approved" without an officer recording that decision.
-              </p>
-            </div>
-            <div>
-              <div className="text-base font-semibold text-foreground mb-1.5">Not a black box</div>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Every number in the memo links back to the document, page, and formula it came from.
-                If a ratio can't be computed, the reason names the exact missing field.
-              </p>
-            </div>
-            <div>
-              <div className="text-base font-semibold text-foreground mb-1.5">Not a forecasting tool</div>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Repayment scenarios are EMI arithmetic against observed bank credits — labelled as
-                scenarios, because that's what they are. They are not predictions of future repayment.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pipeline */}
-      <section className="max-w-6xl mx-auto px-6 pb-20">
-        <h2 className="font-display text-2xl font-bold text-foreground mb-2">The eight stages</h2>
-        <p className="text-muted-foreground mb-8 max-w-2xl">
-          This is the actual pipeline every case runs through — the same stage list and order
-          shown on the case screen once an application is open.
-        </p>
-        <div className="grid md:grid-cols-2 gap-3">
-          {PIPELINE_STAGES.map((stage, idx) => {
-            const Icon = stage.icon;
-            const isHovered = hoveredStage === idx;
-            return (
-              <div
-                key={stage.name}
-                onMouseEnter={() => setHoveredStage(idx)}
-                onMouseLeave={() => setHoveredStage(null)}
-                className={`flex gap-4 p-4 rounded-xl border transition-colors ${
-                  isHovered ? 'border-primary/30 bg-primary/5' : 'border-border bg-card/40'
-                }`}
+              <p
+                className="text-lg leading-relaxed mb-9"
+                style={{ color: 'rgba(255,252,245,0.74)', maxWidth: '34rem' }}
               >
-                <div className="flex-shrink-0 flex flex-col items-center">
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-xs font-semibold font-mono ${
-                    isHovered ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                  }`}>
-                    {idx + 1}
-                  </div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon className="w-4 h-4 text-primary" />
-                    <span className="font-display font-semibold text-foreground">{stage.name}</span>
-                  </div>
-                  <p className="text-sm text-muted-foreground leading-relaxed">{stage.copy}</p>
-                </div>
+                MSME working-capital appraisal where every figure traces back to a document, the
+                arithmetic is reproducible, and the decision stays with the person accountable
+                for it.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 mb-12">
+                <button
+                  type="button"
+                  onClick={() => setDemoOpen(true)}
+                  className="px-6 py-3.5 rounded-xl font-semibold text-sm sheen transition-transform hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
+                  style={{
+                    background: 'var(--brand-pale-yellow)',
+                    color: '#2A0703',
+                    outlineColor: 'var(--brand-pale-yellow)',
+                  }}
+                >
+                  Book a walkthrough
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('#how-it-works')}
+                  className="px-6 py-3.5 rounded-xl font-medium text-sm glass-quiet transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
+                  style={{ color: 'var(--brand-warm-white)', outlineColor: 'var(--brand-pale-yellow)' }}
+                >
+                  See how it works
+                </button>
               </div>
+
+              {/* Trust strip on glass */}
+              <ul className="glass rounded-2xl p-5 grid sm:grid-cols-3 gap-5 sm:gap-4">
+                {[
+                  { icon: ShieldCheck, label: 'Evidence-linked', sub: 'Figures cite their source' },
+                  { icon: Repeat, label: 'Reproducible', sub: 'Same inputs, same answer' },
+                  { icon: UserRoundCheck, label: 'Human-signed', sub: 'No automatic approvals' },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <li key={item.label} className="flex items-start gap-2.5">
+                      <Icon
+                        className="w-4 h-4 flex-shrink-0 mt-0.5"
+                        style={{ color: 'var(--brand-pale-yellow)' }}
+                      />
+                      <span className="leading-tight">
+                        <span
+                          className="block text-[13px] font-semibold"
+                          style={{ color: 'var(--brand-warm-white)' }}
+                        >
+                          {item.label}
+                        </span>
+                        <span className="block text-[11px]" style={{ color: 'rgba(255,252,245,0.55)' }}>
+                          {item.sub}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            {/* Right: the orbit */}
+            <div
+              id="agents"
+              className="flex flex-col items-center gap-7 scroll-mt-28"
+              onMouseEnter={() => setPaused(true)}
+              onMouseLeave={() => setPaused(false)}
+            >
+              <AgentOrbit activeIndex={activeIndex} onSelect={goTo} paused={paused} />
+              <AgentShowcaseControls
+                activeIndex={activeIndex}
+                onSelect={goTo}
+                onPrev={() => goTo(activeIndex - 1)}
+                onNext={() => goTo(activeIndex + 1)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* The seam. Sits flush at the bottom of the ink field so the warm
+            body genuinely washes up into it. */}
+        <div className="relative z-10 -mb-px">
+          <HeroWaves />
+        </div>
+      </section>
+
+      {/* ---------------- How it works: a real sequence ---------------- */}
+      <section id="how-it-works" className="max-w-[1320px] mx-auto px-6 pt-20 md:pt-28 scroll-mt-20">
+        <div className="max-w-2xl mb-14">
+          <h2
+            className="font-semibold leading-[1.1] mb-4"
+            style={{ fontSize: 'clamp(1.75rem, 3vw, 2.6rem)', color: '#000' }}
+          >
+            Three steps, in this order
+          </h2>
+          <p className="text-lg leading-relaxed" style={{ color: 'var(--brand-secondary-text)' }}>
+            The desk will not skip ahead. A ratio is never published before the inputs behind it
+            have been verified.
+          </p>
+        </div>
+
+        {/* Numbered because this genuinely is a sequence — each step depends
+            on the one before it. */}
+        <ol className="grid md:grid-cols-3 gap-6">
+          {[
+            {
+              icon: Upload,
+              step: '1',
+              title: 'Documents come in',
+              copy: 'Bank statements, GST returns, ITR filings, invoices. Fields are extracted and each one keeps a reference back to where it was read.',
+            },
+            {
+              icon: SearchCheck,
+              step: '2',
+              title: 'The books are reconciled',
+              copy: 'Sources are compared against one another. Disagreements are investigated and named, never averaged into a single tidy figure.',
+            },
+            {
+              icon: FileSignature,
+              step: '3',
+              title: 'A memo is drafted',
+              copy: 'Verified facts, ratios, risks and open questions assembled into a credit appraisal the officer edits, signs, or sends back.',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <li
+                key={item.step}
+                className="lift-card rounded-2xl border p-7"
+                style={{ background: 'var(--brand-card-white)', borderColor: 'var(--brand-border)' }}
+              >
+                <div className="flex items-center gap-3 mb-5">
+                  <span
+                    className="grid place-items-center w-9 h-9 rounded-lg text-sm font-semibold tabular-nums"
+                    style={{ background: 'var(--brand-deep-red)', color: 'var(--brand-warm-white)' }}
+                  >
+                    {item.step}
+                  </span>
+                  <Icon className="w-4 h-4" style={{ color: 'var(--brand-secondary-text)' }} />
+                </div>
+                <h3 className="font-semibold text-base mb-2" style={{ color: '#000' }}>
+                  {item.title}
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--brand-secondary-text)' }}>
+                  {item.copy}
+                </p>
+              </li>
             );
           })}
+        </ol>
+      </section>
+
+      <FeatureStrip />
+      <UseCases />
+
+      {/* ---------------- Limits ---------------- */}
+      <section id="limits" className="max-w-[1320px] mx-auto px-6 pb-20 md:pb-28 scroll-mt-20">
+        <div
+          className="rounded-2xl border p-8 md:p-12"
+          style={{ background: 'var(--brand-card-white)', borderColor: 'var(--brand-border)' }}
+        >
+          <h2
+            className="font-semibold leading-[1.15] mb-3"
+            style={{ fontSize: 'clamp(1.5rem, 2.4vw, 2rem)', color: '#000' }}
+          >
+            Three things this is deliberately not
+          </h2>
+          <p className="text-base mb-10 max-w-2xl" style={{ color: 'var(--brand-secondary-text)' }}>
+            Worth saying plainly, because the category is full of claims to the contrary.
+          </p>
+
+          <div className="grid md:grid-cols-3 gap-y-9 gap-x-10">
+            {[
+              {
+                title: 'Not an auto-approval engine',
+                copy: 'Policy checks report pass, fail or missing. No case reaches approved without an officer recording that decision against their name.',
+              },
+              {
+                title: 'Not a black box',
+                copy: 'Every number in the memo links back to the document, page and formula it came from. If it cannot be traced, it is not published.',
+              },
+              {
+                title: 'Not a forecasting tool',
+                copy: 'Repayment scenarios are EMI arithmetic against observed bank credits. They are labelled as scenarios, because that is what they are.',
+              },
+            ].map((item, i, arr) => (
+              <div
+                key={item.title}
+                className={i < arr.length - 1 ? 'md:border-r md:pr-10' : ''}
+                style={{ borderColor: 'var(--brand-border)' }}
+              >
+                <h3 className="font-semibold text-base mb-2.5" style={{ color: '#000' }}>
+                  {item.title}
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--brand-secondary-text)' }}>
+                  {item.copy}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-border">
-        <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-muted-foreground">
+      {/* ---------------- Closing call ---------------- */}
+      <section id="contact" className="max-w-[1320px] mx-auto px-6 pb-20 md:pb-28">
+        <div className="ink-field rounded-3xl overflow-hidden relative">
+          <div className="relative z-10 px-8 py-14 md:px-16 md:py-20 text-center">
+            <h2
+              className="font-bold leading-[1.08] mb-5 mx-auto"
+              style={{
+                fontSize: 'clamp(1.9rem, 3.6vw, 3rem)',
+                letterSpacing: '-0.03em',
+                color: 'var(--brand-warm-white)',
+                maxWidth: '26rem',
+              }}
+            >
+              Bring a real file. We will work it.
+            </h2>
+            <p
+              className="text-base leading-relaxed mb-9 mx-auto"
+              style={{ color: 'rgba(255,252,245,0.7)', maxWidth: '34rem' }}
+            >
+              A walkthrough runs on an actual case, end to end: documents in, reconciliation,
+              cash flow, policy checks, draft memo. Roughly thirty minutes.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setDemoOpen(true)}
+                className="px-6 py-3.5 rounded-xl font-semibold text-sm sheen transition-transform hover:-translate-y-0.5"
+                style={{ background: 'var(--brand-pale-yellow)', color: '#2A0703' }}
+              >
+                Book a walkthrough
+              </button>
+              <button
+                type="button"
+                onClick={onEnter}
+                className="px-6 py-3.5 rounded-xl font-medium text-sm glass-quiet transition-colors hover:bg-white/10"
+                style={{ color: 'var(--brand-warm-white)' }}
+              >
+                Open the desk
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- Footer ---------------- */}
+      <footer className="border-t" style={{ borderColor: 'var(--brand-border)' }}>
+        <div
+          className="max-w-[1320px] mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm"
+          style={{ color: 'var(--brand-secondary-text)' }}
+        >
           <span>MSME Underwriting Desk — working capital facility review</span>
-          <button onClick={onEnter} className="text-primary font-medium hover:text-primary/80 transition-colors">
-            Open the desk →
-          </button>
+          <span>Internal tool for credit officers</span>
         </div>
       </footer>
+
+      <DemoRequestModal open={demoOpen} onClose={() => setDemoOpen(false)} />
     </div>
   );
 }

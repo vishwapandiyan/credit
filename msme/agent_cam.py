@@ -263,11 +263,22 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
     
     recommended_amount = 0  # the single, authoritative sanctionable amount
 
+    # How the number was arrived at, captured as the branches run rather than
+    # re-derived later. The UI explains the amount to the officer, so it needs
+    # the multiple that was *actually applied* (3.5x only when every check
+    # passes; 3x when some checks need review) and what ended up binding the
+    # amount. Without this the screen can only show the 3.5x ceiling, which
+    # silently contradicts a 3x-capped recommendation sitting beside it.
+    applied_multiple: float | None = None
+    applied_cap: int | None = None
+    cap_reason: str | None = None  # "requested" | "cashflow" | "blocked"
+
     if failed_critical:
         lines.append(f"- **RECOMMENDATION: REJECT** - {len(failed_critical)} critical policy check(s) failed")
         for check in failed_critical:
             lines.append(f"  - Failed: {check.get('description')}")
         recommended_amount = 0
+        cap_reason = "blocked"
         lines.append(f"- Requested amount: ₹{requested_amount:,}")
         lines.append(f"- Recommended amount: ₹{recommended_amount:,} (rejection recommended)")
     elif missing_critical:
@@ -275,6 +286,7 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         for check in missing_critical:
             lines.append(f"  - Missing: {check.get('description')}")
         recommended_amount = 0
+        cap_reason = "blocked"
         lines.append(f"- Requested amount: ₹{requested_amount:,}")
         lines.append(f"- Recommended amount: ₹{recommended_amount:,} (cannot determine loan amount without complete data)")
         lines.append(f"- Action: Complete document collection and re-analyze")
@@ -294,8 +306,12 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         # we never recommend more than the applicant asked for, only up to it.
         if eligibility_ceiling is not None:
             recommended_amount = min(requested_amount, eligibility_ceiling)
+            applied_multiple = 3.5
+            applied_cap = eligibility_ceiling
+            cap_reason = "cashflow" if eligibility_ceiling < requested_amount else "requested"
         else:
             recommended_amount = requested_amount
+            cap_reason = "requested"
         lines.append(f"- **RECOMMENDATION: APPROVE** - All policy checks passed")
         lines.append(f"- Requested amount: ₹{requested_amount:,}")
         lines.append(f"- Recommended amount: ₹{recommended_amount:,}")
@@ -322,6 +338,12 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
         lines.append(f"- {len(passed_checks)} checks passed, {len(policy_checks) - len(passed_checks)} require review")
         conservative_ceiling = int(avg_monthly_credits * 3) if avg_monthly_credits > 0 else requested_amount
         recommended_amount = min(requested_amount, conservative_ceiling)
+        if avg_monthly_credits > 0:
+            applied_multiple = 3.0
+            applied_cap = conservative_ceiling
+            cap_reason = "cashflow" if conservative_ceiling < requested_amount else "requested"
+        else:
+            cap_reason = "requested"
         lines.append(f"- Requested amount: ₹{requested_amount:,}")
         lines.append(f"- Recommended amount: ₹{recommended_amount:,}")
         lines.append(f"- Conditions: Enhanced monitoring, quarterly financial reviews")
@@ -367,5 +389,17 @@ async def draft_cam(case: dict, note: str | None = None) -> dict:
             "requested_amount": requested_amount,
             "recommended_amount": recommended_amount,
             "eligibility_ceiling": eligibility_ceiling,
+            "basis": {
+                "average_monthly_credits": int(avg_monthly_credits) if avg_monthly_credits > 0 else None,
+                "months_observed": len(cashflow.get("monthly") or []),
+                "benchmark_multiple": 3.5,
+                "applied_multiple": applied_multiple,
+                "applied_cap": applied_cap,
+                "cap_reason": cap_reason,
+                "checks_passed": len(passed_checks),
+                "checks_total": len(policy_checks),
+                "checks_failed": len(failed_critical),
+                "checks_missing": len(missing_critical),
+            },
         },
     }

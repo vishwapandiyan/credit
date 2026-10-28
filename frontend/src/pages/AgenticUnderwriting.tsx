@@ -4,9 +4,7 @@ import {
   Circle, 
   Clock, 
   AlertTriangle,
-  TrendingUp,
   FileText,
-  Shield,
   Calculator,
   Sparkles,
   ArrowLeft,
@@ -26,6 +24,19 @@ import TransactionDetailPanel from '../components/TransactionDetailPanel';
 import type { GraphTransaction } from '../lib/transactionGraph';
 import { useCopilotContextStore } from '../store/useCopilotContextStore';
 import { API_BASE } from '../lib/config';
+import { useElapsedSeconds, formatElapsed } from '../lib/motion';
+import { deskAuthHeaders, deskJsonHeaders } from '../lib/deskAuth';
+import { AgentRail } from '../components/pipeline/AgentRail';
+import { AmountBasis, type RecommendationBasis } from '../components/pipeline/AmountBasis';
+import { StageHeadline } from '../components/pipeline/StageHeadline';
+import { AiNarrative } from '../components/pipeline/AiNarrative';
+
+// Auth comes from lib/deskAuth, shared with the dashboard and the copilot
+// client, so the officer identity cannot drift between them. Every call in
+// this file routes through API_BASE and these helpers — previously seven
+// hardcoded http://localhost:8000 (unreachable from a deployed build), three
+// read import.meta.env.VITE_API_BASE with no fallback, and the officer ID was
+// pinned to a literal that ignored whoever had actually signed in.
 import EvidencePanel, { EvidenceButton, type Finding } from '../components/EvidencePanel';
 import { useFindings, findingIdForFormula } from '../lib/useFindings';
 
@@ -128,6 +139,8 @@ interface CAMVersion {
     requested_amount: number;
     recommended_amount: number;
     eligibility_ceiling: number | null;
+    /** How the amount was arrived at. Absent on cases drafted before it existed. */
+    basis?: RecommendationBasis;
   };
 }
 
@@ -235,118 +248,66 @@ interface CaseData {
   }>;
 }
 
-// ---------------------------------------------------------------------------
-// Presentation pacing layer (frontend-only)
-// ---------------------------------------------------------------------------
-// The backend computes the underwriting pipeline for a case very quickly — all
-// agents typically finish within the same second, so by the time the UI's first
-// poll lands, `pipeline.stages` already shows most/all stages as "complete".
-// Rendered as-is, every stage appears to flip to green at once.
-//
-// This hook does NOT fabricate any data, timestamps, or results. It only
-// controls WHEN the already-known, real backend stage statuses are revealed to
-// the user, holding each stage visible as "in progress" for a minimum dwell
-// time before advancing to reveal the next stage's real status. This matches
-// the "ordered presentation layer" requested: genuine backend concurrency is
-// preserved untouched; only the reveal timing of already-resolved results is
-// paced for a legible, sequential experience.
-//
-// Pacing is only active while `active` is true (i.e. a fresh analysis run is
-// in flight in this browser session). For a case loaded already complete
-// (e.g. after a page refresh, or simply opening a finished case), the hook
-// reveals the real final state immediately with no animation delay — we never
-// replay history on reload, and we never claim a finished case is still
-// processing.
-const STAGE_DWELL_MS = 900; // minimum time a stage is shown as "active" before advancing
-
-interface PacedStageView extends PipelineStage {
+// The removed pacing layer was built on the assumption that "all agents
+// typically finish within the same second", which measurement disproved: a
+// real run takes around 98 seconds and publishes five clearly separated
+// transitions. There is nothing to paper over, so the pipeline view below is
+// a direct read of backend state.
+interface LiveStageView extends PipelineStage {
+  /** The backend's own status, passed through untouched. */
   pacedStatus: 'complete' | 'in_progress' | 'blocked' | 'waiting';
+  /** Has this step actually run? Gates what the officer is allowed to open. */
   isRevealed: boolean;
 }
 
-// `backendRunning` reflects ground truth: is a real analysis job currently in
-// flight on the backend? The hook paces reveal *independently* of how fast the
-// backend actually finishes — it keeps revealing one stage at a time even
-// after the backend reports completion, so a fast backend run doesn't collapse
-// the animation. `isPacingActive` tells the caller whether pacing is still
-// catching up (so elapsed-time/polling can keep running until both the real
-// job AND the presentation have finished), and `isFullyDone` is true only once
-// every real stage has been revealed in its real terminal state.
-function usePacedPipeline(stages: PipelineStage[] | undefined, backendRunning: boolean): {
-  pacedStages: PacedStageView[];
-  revealedCount: number;
+// ---------------------------------------------------------------------------
+// Live pipeline view.
+//
+// This deliberately does NOT pace, animate or reorder anything. It reflects
+// exactly what the backend reports, because the backend already publishes real
+// progress as it happens: msme/pipeline_status.mark_stage_in_progress writes
+// the in_progress status and msme/orchestrator.py calls store.save() straight
+// after, before each slow step runs. The 2-second poll therefore sees genuine
+// transitions mid-run.
+//
+// It replaces a fixed-cadence reveal that advanced one stage every 900ms
+// regardless of the backend. Measured against a real run, that was badly
+// wrong: the backend took 98 seconds and published five clean transitions
+// (documents at 33s, then financials/reconciliation/cash flow together until
+// 64s, policy to 82s, memo to 98s), while the timer finished its march in
+// about seven seconds and then showed everything as done for the remaining
+// ninety. It also overrode real state — a step the backend had completed was
+// still displayed as in_progress until the timer caught up.
+//
+// Pacing for readability now happens in exactly one place where it cannot
+// misreport anything: the results panel holds each finished step on screen
+// for a couple of seconds before following the next one. That is a display
+// choice about an already-finished step, not a claim about what is running.
+function useLivePipeline(stages: PipelineStage[] | undefined): {
+  pacedStages: LiveStageView[];
   activeIndex: number;
-  isPacingActive: boolean;
   isFullyDone: boolean;
 } {
-  const [revealedCount, setRevealedCount] = useState(0);
-  const [pacingRun, setPacingRun] = useState(false); // true once a fresh run has started pacing
-  const prevBackendRunningRef = useRef(false);
+  const list = stages || [];
 
-  const total = (stages || []).length;
-
-  useEffect(() => {
-    const justStarted = backendRunning && !prevBackendRunningRef.current;
-    if (justStarted) {
-      // A fresh analysis run started in this session — begin pacing from the top.
-      setRevealedCount(0);
-      setPacingRun(true);
-    }
-    if (!backendRunning && !pacingRun) {
-      // Case loaded already complete (page refresh, or opening a finished
-      // case) — never pace a history replay; show the real final state
-      // immediately.
-      setRevealedCount(total);
-    }
-    prevBackendRunningRef.current = backendRunning;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backendRunning, total]);
-
-  // Advance the reveal on a fixed cadence while a pacing run is active,
-  // independent of whether the backend has already finished — this is what
-  // keeps the sequence visible even when the real job completes in under a
-  // second. Once every stage has been revealed, the pacing run ends.
-  useEffect(() => {
-    if (!pacingRun) return;
-    if (revealedCount >= total) {
-      setPacingRun(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setRevealedCount((count) => Math.min(count + 1, total));
-    }, STAGE_DWELL_MS);
-    return () => clearTimeout(timer);
-  }, [pacingRun, revealedCount, total]);
-
-  const isPacingActive = pacingRun && revealedCount < total;
-  const isFullyDone = !backendRunning && !isPacingActive;
-
-  const pacedStages: PacedStageView[] = (stages || []).map((stage, idx) => {
-    const isRevealed = idx < revealedCount;
-    if (!isRevealed) {
-      return { ...stage, pacedStatus: 'waiting', isRevealed: false };
-    }
-    const isCurrentlyActive = idx === revealedCount - 1 && isPacingActive;
-    // Only "complete" and "blocked" are genuine terminal states coming from the
-    // backend. While a revealed stage is the current frontier of an active
-    // pacing run, show it as in_progress even if the backend already resolved
-    // it — this is the deliberate dwell, not a fabrication (the real status is
-    // revealed at the end of the dwell, or immediately once pacing is done).
-    if (isCurrentlyActive && (stage.status === 'complete' || stage.status === 'in_progress')) {
-      return { ...stage, pacedStatus: 'in_progress', isRevealed: true };
-    }
-    if (stage.status === 'blocked') {
-      return { ...stage, pacedStatus: 'blocked', isRevealed: true };
-    }
-    if (stage.status === 'complete') {
-      return { ...stage, pacedStatus: 'complete', isRevealed: true };
-    }
-    return { ...stage, pacedStatus: 'waiting', isRevealed: true };
+  const pacedStages: LiveStageView[] = list.map((stage) => {
+    const status = stage.status as LiveStageView['pacedStatus'];
+    return {
+      ...stage,
+      pacedStatus: status,
+      // A step is openable once it has produced something, or stopped. Steps
+      // still waiting would show an empty panel.
+      isRevealed: status === 'complete' || status === 'blocked' || status === 'in_progress',
+    };
   });
 
-  const activeIndex = isPacingActive ? Math.min(revealedCount, total - 1) : -1;
+  // The step genuinely running right now. Several can run together, so this
+  // reports the first; the rail marks every one of them.
+  const activeIndex = pacedStages.findIndex((s) => s.pacedStatus === 'in_progress');
+  const isFullyDone =
+    pacedStages.length > 0 && pacedStages.every((s) => s.pacedStatus === 'complete');
 
-  return { pacedStages, revealedCount, activeIndex, isPacingActive, isFullyDone };
+  return { pacedStages, activeIndex, isFullyDone };
 }
 
 export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { caseId: string; onBackToDashboard: () => void }) {
@@ -376,7 +337,14 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
   // visible sequence short.
   const [backendRunning, setBackendRunning] = useState(false);
   const [selectedStage, setSelectedStage] = useState<PipelineStage | null>(null);
-  const [elapsed, setElapsed] = useState(0);
+  // Wall-clock anchor for the run, not an accumulating counter. `elapsed` is
+  // derived from this below via useElapsedSeconds, which recomputes
+  // (now - anchor) each frame. The previous implementation had two different
+  // writers racing on an `elapsed` state variable — a 100ms `prev + 0.1`
+  // accumulator and a 2s `Math.floor(wall-clock)` overwrite — so the clock
+  // visibly counted backwards every two seconds, and under tab-throttling the
+  // accumulator fell ever further behind real time.
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [selectedTransaction, setSelectedTransaction] = useState<GraphTransaction | null>(null);
   const [expandedMetricGroups, setExpandedMetricGroups] = useState<Set<string>>(new Set());
@@ -402,14 +370,65 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
     }
   };
 
-  // Paced reveal of the real backend pipeline state — see usePacedPipeline above.
-  const { pacedStages, activeIndex, isPacingActive } = usePacedPipeline(caseData?.pipeline?.stages, backendRunning);
+  // Straight pass-through of real backend stage state — see useLivePipeline.
+  const { pacedStages, activeIndex } = useLivePipeline(caseData?.pipeline?.stages);
   // The UI-facing "analysis in progress" flag: true while the backend job is
   // genuinely running, OR while the paced presentation is still catching up
   // to a backend run that already finished. This is what every existing
   // consumer below (timer, polling loop, buttons, commentary) reads — so a
   // fast backend completion still plays out the full visible sequence.
-  const analyzing = backendRunning || isPacingActive;
+  // "Work is in flight" now means exactly that: a job is running on the
+  // backend. It no longer stays true while a front-end animation catches up.
+  const analyzing = backendRunning;
+  // Single source of truth for the clock. No component writes `elapsed`.
+  const elapsed = useElapsedSeconds(runStartedAt, analyzing);
+
+  // --- Auto-follow -------------------------------------------------------
+  // As each step finishes, open its result on its own and hold it long enough
+  // to read, then move on when the next step finishes. The officer can take
+  // over at any point by clicking a step, which switches this off so the
+  // panel stops changing under them.
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [followedStageName, setFollowedStageName] = useState<string | null>(null);
+  const [revealQueue, setRevealQueue] = useState<string[]>([]);
+  const everCompleted = useRef<Set<string>>(new Set());
+
+  // Collect steps as they finish, in the order they finish.
+  useEffect(() => {
+    const fresh = pacedStages
+      .filter((s) => s.pacedStatus === 'complete' && !everCompleted.current.has(s.name))
+      .map((s) => s.name);
+    if (fresh.length === 0) return;
+    fresh.forEach((n) => everCompleted.current.add(n));
+    setRevealQueue((queue) => [...queue, ...fresh]);
+  }, [pacedStages]);
+
+  // Walk that queue. The short beat before opening lets the tick animation
+  // land first, so the officer sees WHICH step finished before the panel
+  // changes; the dwell then keeps the result on screen rather than flicking
+  // past it when several steps finish close together.
+  useEffect(() => {
+    if (!autoFollow || revealQueue.length === 0) return;
+    const name = revealQueue[0];
+    const TICK_BEAT_MS = 350;
+    const DWELL_MS = 2000;
+
+    const open = setTimeout(() => {
+      const stage = caseData?.pipeline?.stages?.find((s) => s.name === name);
+      if (stage) setSelectedStage(stage);
+      setFollowedStageName(name);
+    }, TICK_BEAT_MS);
+
+    const advance = setTimeout(() => {
+      setFollowedStageName(null);
+      setRevealQueue((queue) => queue.slice(1));
+    }, TICK_BEAT_MS + DWELL_MS);
+
+    return () => {
+      clearTimeout(open);
+      clearTimeout(advance);
+    };
+  }, [autoFollow, revealQueue, caseData]);
   // Stage names revealed so far — used to gate Live Commentary so agent
   // commentary appears in lockstep with the stepper instead of all at once.
   const revealedStageNames = new Set(pacedStages.filter((s) => s.isRevealed).map((s) => s.name));
@@ -430,20 +449,6 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'complete':
-        return 'bg-success/10 border-success/20';
-      case 'in_progress':
-        return 'bg-primary/10 border-primary/30 shadow-glow';
-      case 'blocked':
-        return 'bg-destructive/10 border-destructive/20';
-      case 'waiting':
-        return 'bg-muted border-border opacity-60';
-      default:
-        return 'bg-muted border-border';
-    }
-  };
 
   // Concise, real activity labels per stage — not invented, just a short
   // human-friendly phrase for what that stage's agent actually does, used
@@ -467,12 +472,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
     const loadCaseData = async () => {
       try {
         setLoading(true);
-        const response = await fetch(`http://localhost:8000/cases/${caseId}`, {
-          headers: {
-            'X-Officer-Id': 'officer-1',
-            'X-Officer-Role': 'officer',
-          }
-        });
+        const response = await fetch(`${API_BASE}/cases/${caseId}`, { headers: deskAuthHeaders() });
         const data = await response.json();
         setCaseData(data);
         setCopilotCase(caseId, data?.business_name || null);
@@ -486,81 +486,45 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
           setSelectedStage(data.pipeline.stages[0]);
         }
         
-        // Check if we have documents but status is still needs_documents or documents stage is not complete
-        const hasDocuments = data.documents && data.documents.length > 0;
-        const isAnalyzing = data.status && (
-          data.status.includes('analyzing') || 
-          data.status === 'needs_documents' ||
-          !data.cam_versions ||
-          data.cam_versions.length === 0
-        );
-        const documentStageComplete = data.pipeline?.stages?.find((s: PipelineStage) => s.name === 'document_intelligence')?.status === 'complete';
-        
-        console.log('Has documents:', hasDocuments);
-        console.log('Document stage complete:', documentStageComplete);
-        console.log('Is analyzing:', isAnalyzing);
-        
-        // Trigger analysis if we have documents but analysis hasn't run yet
-        if (hasDocuments && (!documentStageComplete || isAnalyzing)) {
-          console.log('Triggering analysis...');
+        // Decide between WATCHING a run that is already going and STARTING a
+        // new one. The previous condition conflated the two: `isAnalyzing`
+        // was true whenever `cam_versions` was empty, so opening a case whose
+        // pipeline was still mid-flight fired a second concurrent /analyze on
+        // the same case on top of the one already running.
+        const stages: PipelineStage[] = data.pipeline?.stages || [];
+        const TERMINAL = ['ready_for_review', 'analysis_failed', 'policy_blocked', 'decision_recorded'];
+
+        const hasDocuments = (data.documents?.length ?? 0) > 0;
+        const hasMemo = (data.cam_versions?.length ?? 0) > 0;
+        const isTerminal = TERMINAL.includes(data.status);
+        // The backend tells us directly when work is in flight: `extracting`
+        // while documents are being ingested, and an in_progress stage while
+        // an agent runs (both persisted before the slow work begins).
+        const runInFlight =
+          data.status === 'extracting' || stages.some((s) => s.status === 'in_progress');
+
+        if (runInFlight) {
+          // Someone else's request is driving this case — most often the
+          // upload that sent the officer here. Watch it; do not start another.
+          // The clock anchors to now because the true start time is not
+          // recoverable from the case, so it measures this view's watch time.
+          setRunStartedAt(Date.now());
+          setAutoFollow(true);
           setBackendRunning(true);
-          setElapsed(0); // Reset timer when starting analysis
-          // Start polling for real-time updates
-          const startTime = Date.now();
-          const pollInterval = setInterval(async () => {
-            try {
-              const pollResponse = await fetch(`http://localhost:8000/cases/${caseId}`, {
-                headers: {
-                  'X-Officer-Id': 'officer-1',
-                  'X-Officer-Role': 'officer',
-                }
-              });
-              const pollData = await pollResponse.json();
-              setCaseData(pollData);
-              
-              // Update elapsed time
-              setElapsed(Math.floor((Date.now() - startTime) / 1000));
-              
-              // Check if analysis is complete
-              const isComplete = pollData.status === 'ready_for_review' || 
-                                pollData.status === 'analysis_failed' ||
-                                pollData.status === 'policy_blocked';
-              
-              if (isComplete) {
-                console.log('Analysis complete, status:', pollData.status);
-                clearInterval(pollInterval);
-                setBackendRunning(false);
-                
-                // Select the last completed stage or first stage
-                const completedStages = pollData.pipeline?.stages?.filter((s: PipelineStage) => s.status === 'complete') || [];
-                if (completedStages.length > 0) {
-                  setSelectedStage(completedStages[completedStages.length - 1]);
-                }
-              }
-            } catch (pollError) {
-              console.error('Polling error:', pollError);
-            }
-          }, 2000); // Poll every 2 seconds
-          
-          // Trigger the actual analysis
-          try {
-            fetch(`http://localhost:8000/cases/${caseId}/analyze`, {
-              method: 'POST',
-              headers: {
-                'X-Officer-Id': 'officer-1',
-                'X-Officer-Role': 'officer',
-              }
-            }).catch(err => console.error('Analysis trigger failed:', err));
-          } catch (analysisError) {
-            console.error('Analysis failed:', analysisError);
+        } else if (hasDocuments && !isTerminal && !hasMemo) {
+          // Documents are in, nothing is running, and nothing was produced:
+          // the case is genuinely stalled, so kick off a run. The single
+          // polling effect below owns the interval and its teardown.
+          setRunStartedAt(Date.now());
+          setAutoFollow(true);
+          setBackendRunning(true);
+          fetch(`${API_BASE}/cases/${caseId}/analyze`, {
+            method: 'POST',
+            headers: deskAuthHeaders(),
+          }).catch((analysisError) => {
+            console.error('Analysis trigger failed:', analysisError);
             setBackendRunning(false);
-          }
-          
-          // Safety: stop polling after 2 minutes
-          setTimeout(() => {
-            clearInterval(pollInterval);
-            setBackendRunning(false);
-          }, 120000);
+          });
         }
       } catch (error) {
         console.error('Failed to load case:', error);
@@ -572,51 +536,74 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
     loadCaseData();
   }, [caseId, setCopilotCase]);
 
-  // Timer only runs during analysis
+  // Read current selection inside the poller without making it a dependency.
+  // Previously the poller listed `selectedStage` in its deps AND called
+  // setSelectedStage, so it tore down and restarted its own interval as a
+  // side effect of its own write.
+  const selectedStageRef = useRef(selectedStage);
   useEffect(() => {
-    if (!analyzing) return; // Don't run timer if not analyzing
-    
-    const timer = setInterval(() => {
-      setElapsed(prev => prev + 0.1);
-    }, 100);
+    selectedStageRef.current = selectedStage;
+  }, [selectedStage]);
 
-    return () => clearInterval(timer);
-  }, [analyzing]); // Depend on analyzing state
-
-  // Poll for case updates while analyzing
+  // THE polling loop. Exactly one, for the whole page.
+  //
+  // What this replaces: three separate 2-second pollers on this same route
+  // could run concurrently (one started inside the case-load effect, one
+  // here, one started per document upload). Beyond the wasted request rate,
+  // GET /cases/{id} appends an access_log entry and re-saves the case
+  // server-side, so N concurrent pollers inflated the audit trail at N
+  // entries every 2 seconds.
+  //
+  // It also fixes a premature stop: the old loop halted as soon as
+  // `document_intelligence` reported complete, which is the FIRST of eight
+  // stages — so live progress froze while the remaining agents were still
+  // working. Completion is now the case reaching a genuine terminal status.
   useEffect(() => {
     if (!analyzing) return;
 
-    const pollInterval = setInterval(async () => {
+    let cancelled = false;
+
+    const TERMINAL = ['ready_for_review', 'analysis_failed', 'policy_blocked', 'decision_recorded'];
+
+    const poll = async () => {
       try {
-        const response = await fetch(`http://localhost:8000/cases/${caseId}`, {
-          headers: {
-            'X-Officer-Id': 'officer-1',
-            'X-Officer-Role': 'officer',
-          }
-        });
+        const response = await fetch(`${API_BASE}/cases/${caseId}`, { headers: deskAuthHeaders() });
+        if (!response.ok || cancelled) return;
         const data = await response.json();
+        if (cancelled) return;
+
         setCaseData(data);
-        
-        // Check if analysis is complete (document stage should be complete)
-        const documentStageComplete = data.pipeline?.stages?.find((s: PipelineStage) => s.name === 'document_intelligence')?.status === 'complete';
-        
-        if (documentStageComplete) {
-          console.log('Analysis completed, stopping polling');
+
+        if (TERMINAL.includes(data.status)) {
           setBackendRunning(false);
-          
-          // Update selected stage if needed
-          if (data.pipeline?.stages?.length > 0 && !selectedStage) {
+          // Surface the furthest stage the run actually reached.
+          const completed = (data.pipeline?.stages || []).filter(
+            (s: PipelineStage) => s.status === 'complete',
+          );
+          if (completed.length > 0) {
+            setSelectedStage(completed[completed.length - 1]);
+          } else if (!selectedStageRef.current && data.pipeline?.stages?.length) {
             setSelectedStage(data.pipeline.stages[0]);
           }
         }
       } catch (error) {
+        // A transient failure shouldn't kill the loop; the next tick retries.
         console.error('Failed to poll case updates:', error);
       }
-    }, 2000); // Poll every 2 seconds
+    };
 
-    return () => clearInterval(pollInterval);
-  }, [analyzing, caseId, selectedStage]);
+    const pollInterval = setInterval(poll, 2000);
+    // Safety valve: never leave the UI claiming work is in flight forever.
+    const safety = setTimeout(() => {
+      if (!cancelled) setBackendRunning(false);
+    }, 180000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(pollInterval);
+      clearTimeout(safety);
+    };
+  }, [analyzing, caseId]);
 
   // Calculate progress from the paced reveal of real pipeline stages. Using
   // pacedStages (not the raw backend array) means progress climbs stage by
@@ -709,84 +696,46 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
         console.log('  ', pair[0], ':', pair[1]);
       }
 
-      const token = sessionStorage.getItem('desk_token');
-      const headers: Record<string, string> = {
-        'X-Officer-Id': 'officer-1',
-        'X-Officer-Role': 'officer',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
+      // POST /cases/{id}/documents runs the full extraction + analysis
+      // pipeline on the SERVER before this request resolves (see
+      // api/routers/cases.py's upload_documents, which awaits
+      // analyze_case(case_id) itself) — it can genuinely take well over a
+      // minute under LLM rate-limit retries. Awaiting it with nothing else
+      // happening is what left the UI showing only "Uploading..." for the
+      // whole duration.
+      //
+      // Marking the run as started here flips `analyzing` true, which
+      // activates the single polling effect above — so live stage progress
+      // streams in while the upload request is still in flight (the backend
+      // persists in-progress stage status as each stage starts, see
+      // msme.pipeline_status.mark_stage_in_progress). This used to start its
+      // own third interval to achieve the same thing.
+      setRunStartedAt(Date.now());
+      setAutoFollow(true);
+      setBackendRunning(true);
 
-      const uploadUrl = `http://localhost:8000/cases/${caseId}/documents`;
-      console.log('Upload URL:', uploadUrl);
-      console.log('Headers:', headers);
-      
-      const uploadResponse = await fetch(uploadUrl, {
+      const uploadResponse = await fetch(`${API_BASE}/cases/${caseId}/documents`, {
         method: 'POST',
-        headers: headers,
+        // No Content-Type: the browser must set the multipart boundary itself.
+        headers: deskAuthHeaders(),
         body: formData,
       });
 
-      console.log('Upload response status:', uploadResponse.status);
-      console.log('Upload response ok:', uploadResponse.ok);
-
       if (!uploadResponse.ok) {
         const errorText = await uploadResponse.text();
-        console.error('Upload failed with error:', errorText);
         throw new Error(errorText || `Upload failed with status ${uploadResponse.status}`);
       }
 
-      const uploadResult = await uploadResponse.json();
+      const uploadResult: CaseData = await uploadResponse.json();
+
       console.log('Upload successful! Result:', uploadResult);
       console.log('Number of documents uploaded:', uploadResult.documents?.length || 0);
-      
+
       setUploading(false);
-      console.log('Triggering analysis...');
-      
-      // Trigger analysis after upload. Setting analyzing=true here is what
-      // makes usePacedPipeline reset its reveal and start pacing from the top.
-      setBackendRunning(true);
-      setElapsed(0);
-      
-      const analyzeResponse = await fetch(`http://localhost:8000/cases/${caseId}/analyze`, {
-        method: 'POST',
-        headers: {
-          'X-Officer-Id': 'officer-1',
-          'X-Officer-Role': 'officer',
-        }
-      });
-
-      console.log('Analyze response status:', analyzeResponse.status);
-      
-      if (!analyzeResponse.ok) {
-        console.error('Analysis trigger failed');
-      } else {
-        console.log('Analysis triggered successfully');
-      }
-
-      console.log('Waiting 2 seconds for analysis to start...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
-      console.log('Reloading case data...');
-      // Reload case data
-      const updatedResponse = await fetch(`http://localhost:8000/cases/${caseId}`, {
-        headers: {
-          'X-Officer-Id': 'officer-1',
-          'X-Officer-Role': 'officer',
-        }
-      });
-      const updatedData = await updatedResponse.json();
-      console.log('Updated case data received');
-      console.log('  Status:', updatedData.status);
-      console.log('  Documents count:', updatedData.documents?.length || 0);
-      console.log('  Pipeline stages:', updatedData.pipeline?.stages?.length || 0);
-      
-      setCaseData(updatedData);
-      
-      if (updatedData.pipeline?.stages?.length > 0) {
-        setSelectedStage(updatedData.pipeline.stages[0]);
-      }
+      setBackendRunning(false);
+      setCaseData(uploadResult);
+      const completedStages = uploadResult.pipeline?.stages?.filter((s: PipelineStage) => s.status === 'complete') || [];
+      setSelectedStage(completedStages.length > 0 ? completedStages[completedStages.length - 1] : uploadResult.pipeline?.stages?.[0] || null);
     } catch (error) {
       console.error('=== Upload error ===');
       console.error('Error type:', typeof error);
@@ -809,9 +758,9 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
       </div>
     </div>
   ) : (
-    <div className="min-h-screen bg-gradient-to-br from-background via-primary-light/30 to-secondary-light/20">
+    <div className="h-screen flex flex-col overflow-hidden desk-field">
       {/* Header */}
-      <header className="border-b border-border bg-card/50 backdrop-blur-xl">
+      <header className="flex-shrink-0 border-b border-border bg-card/50 backdrop-blur-xl">
         <div className="max-w-[1800px] mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <button
@@ -829,133 +778,115 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
           <div className="flex items-center gap-6">
             <div className="text-right">
               <div className="text-xs text-muted-foreground">Elapsed</div>
-              <div className="text-lg font-bold text-primary font-mono">{elapsed.toFixed(1)}s</div>
+              {/* Tabular figures, not a monospace face: the digits stay
+                  fixed-width so the clock doesn't jiggle the layout as it
+                  ticks, while still being set in the UI typeface. */}
+              <div className="text-lg font-semibold text-foreground tabular-nums">
+                {formatElapsed(elapsed)}
+              </div>
             </div>
             <div className="text-right">
               <div className="text-xs text-muted-foreground">Progress</div>
-              <div className="text-lg font-bold text-primary">{progress}%</div>
+              <div className="text-lg font-semibold text-foreground tabular-nums">{progress}%</div>
             </div>
-            <div className="h-2 w-32 bg-muted rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-gradient-to-r from-primary to-secondary transition-all duration-300"
+            <div
+              className="h-1.5 w-32 bg-muted rounded-full overflow-hidden"
+              role="progressbar"
+              aria-valuenow={progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Pipeline progress"
+            >
+              <div
+                className="h-full bg-primary transition-[width] duration-500 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <div className="flex items-center gap-2">
-              <img 
-                src="https://api.dicebear.com/7.x/avataaars/svg?seed=officer" 
-                alt="Officer"
-                className="w-10 h-10 rounded-full border-2 border-primary/20"
-              />
+            <div className="flex items-center gap-2.5 pl-4 border-l border-border">
               <div className="text-right">
-                <div className="text-sm font-medium">Officer 1</div>
-                <div className="text-xs text-muted-foreground">Underwriting</div>
+                <div className="text-sm font-medium text-foreground leading-tight">officer-1</div>
+                <div className="text-xs text-muted-foreground leading-tight">Credit officer</div>
+              </div>
+              {/* Monogram rather than a generated cartoon avatar: the previous
+                  dicebear image was a fabricated likeness fetched from a third
+                  party on every page load. */}
+              <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                <span className="text-sm font-semibold text-primary">O</span>
               </div>
             </div>
           </div>
         </div>
       </header>
 
-      <div className="max-w-[1800px] mx-auto px-6 py-6">
-        <div className="grid grid-cols-12 gap-6">
-          {/* Left Sidebar - Pipeline Stages */}
-          <div className="col-span-3">
-            <div className="glass-card rounded-xl p-5 shadow-lg">
-              <h2 className="text-sm font-semibold text-primary mb-4 flex items-center gap-2">
-                <Sparkles className="w-4 h-4" />
-                Underwriting Pipeline
-              </h2>
-              <div className="space-y-2">
-                {pacedStages.length > 0 ? pacedStages.map((stage, idx) => {
-                  const isActiveFrontier = analyzing && idx === activeIndex && stage.pacedStatus === 'in_progress';
-                  const isSelected = selectedStage?.name === stage.name;
-                  return (
-                    <button
-                      key={stage.name}
-                      onClick={() => setSelectedStage(stage)}
-                      disabled={!stage.isRevealed}
-                      className={`relative w-full text-left p-3 rounded-lg border transition-all duration-300 overflow-hidden ${
-                        isSelected
-                          ? 'bg-primary/10 border-primary/30'
-                          : getStatusColor(stage.pacedStatus)
-                      } ${stage.isRevealed ? 'hover:shadow-md' : 'cursor-default'} ${
-                        stage.pacedStatus === 'complete' ? 'animate-fade-in' : ''
-                      }`}
-                    >
-                      {/* Moving gradient progress sweep for the active stage */}
-                      {isActiveFrontier && (
-                        <div
-                          className="absolute inset-0 opacity-20 bg-[linear-gradient(110deg,transparent_33%,hsl(var(--primary))_50%,transparent_67%)] bg-[length:200%_100%] animate-shimmer motion-reduce:hidden"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <div className="relative flex items-center gap-3">
-                        {getStatusIcon(stage.pacedStatus)}
-                        <div className="flex-1 min-w-0">
-                          <div className="font-medium text-sm truncate">{stage.label}</div>
-                          <div className="text-xs text-muted-foreground truncate">
-                            {!stage.isRevealed
-                              ? 'Pending'
-                              : isActiveFrontier
-                                ? getStageActivityLabel(stage.name)
-                                : stage.pacedStatus === 'complete'
-                                  ? (stage.detail || 'Complete')
-                                  : stage.pacedStatus === 'blocked'
-                                    ? (stage.detail || 'Needs review')
-                                    : stage.detail || stage.pacedStatus.replace('_', ' ')}
-                          </div>
-                        </div>
-                        {isActiveFrontier && (
-                          <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse flex-shrink-0" aria-hidden="true" />
-                        )}
-                      </div>
-                      {/* Thin bottom progress line for the active stage */}
-                      {isActiveFrontier && (
-                        <div className="relative mt-2 h-1 rounded-full bg-primary/15 overflow-hidden">
-                          <div className="h-full w-full bg-gradient-to-r from-primary/40 via-primary to-primary/40 bg-[length:200%_100%] animate-shimmer motion-reduce:bg-primary/60 motion-reduce:animate-none" />
-                        </div>
-                      )}
-                    </button>
-                  );
-                }) : (
-                  <div className="text-center py-8 text-sm text-muted-foreground">
-                    No pipeline stages available
-                  </div>
-                )}
-              </div>
+      {/* One screen, no page scroll. The body takes the remaining height and
+          each column scrolls inside itself, so the rail stays put while a
+          long result panel scrolls. `min-h-0` on the flex child is what
+          actually lets the inner overflow work instead of the column growing
+          to fit its content and pushing the page taller. */}
+      <div className="flex-1 min-h-0 w-full max-w-[1800px] mx-auto px-6 py-5">
+        <div className="grid grid-cols-12 gap-5 h-full min-h-0">
+          {/* Left - the rail. Owns progress; nothing else on the page repeats
+              it. Rows open only once their step has produced something. */}
+          <div className="col-span-3 h-full min-h-0">
+            <div className="glass-card rounded-xl p-5 shadow-lg h-full flex flex-col min-h-0">
+              {pacedStages.length > 0 ? (
+                <AgentRail
+                  stages={pacedStages.map((stage) => ({
+                    name: stage.name,
+                    label: stage.label,
+                    status: stage.pacedStatus,
+                    detail: stage.detail,
+                  }))}
+                  selectedName={selectedStage?.name ?? null}
+                  followedName={followedStageName}
+                  onSelect={(railStage) => {
+                    // A manual pick takes the rail off auto-follow, so the
+                    // panel stops moving under the officer mid-read.
+                    setAutoFollow(false);
+                    const real =
+                      caseData?.pipeline?.stages?.find((s) => s.name === railStage.name) ||
+                      pacedStages.find((s) => s.name === railStage.name);
+                    if (real) setSelectedStage(real);
+                  }}
+                />
+              ) : (
+                <div className="text-center py-8 text-sm text-muted-foreground">
+                  No steps to show yet
+                </div>
+              )}
 
-              {/* Stats */}
-              <div className="mt-6 pt-6 border-t border-border space-y-3">
+              {/* Running totals. Sentence case, and only the counts that mean
+                  something to an officer reviewing the file. */}
+              <div
+                className="mt-4 pt-4 grid grid-cols-2 gap-2 flex-shrink-0"
+                style={{ borderTop: '1px solid var(--brand-border)' }}
+              >
                 {[
-                  { label: 'DOCUMENTS', value: stats.documents, icon: FileText, color: 'text-primary' },
-                  { label: 'METRICS', value: stats.metrics, icon: Calculator, color: 'text-secondary' },
-                  { label: 'FINDINGS', value: stats.findings, icon: Shield, color: 'text-accent' },
-                  { label: 'COMPLETENESS', value: `${stats.completeness}%`, icon: TrendingUp, color: 'text-info' },
+                  { label: 'Documents', value: stats.documents },
+                  { label: 'Figures', value: stats.metrics },
+                  { label: 'Findings', value: stats.findings },
+                  { label: 'Coverage', value: `${stats.completeness}%` },
                 ].map((stat) => (
-                  <div key={stat.label} className="flex items-center justify-between p-2 rounded-lg bg-muted/30">
-                    <div className="flex items-center gap-2">
-                      <stat.icon className={`w-4 h-4 ${stat.color}`} />
-                      <span className="text-xs font-medium text-muted-foreground">{stat.label}</span>
+                  <div key={stat.label} className="rounded-lg px-2.5 py-2" style={{ background: 'var(--brand-warm-white)' }}>
+                    <div className="text-base font-semibold tabular-nums leading-none" style={{ color: '#000' }}>
+                      {stat.value}
                     </div>
-                    <span className="text-lg font-bold text-primary">{stat.value}</span>
+                    <div className="text-[11px] mt-1" style={{ color: 'var(--brand-secondary-text)' }}>
+                      {stat.label}
+                    </div>
                   </div>
                 ))}
               </div>
-
-              {analyzing && (
-                <div className="mt-4 p-3 rounded-lg bg-primary/10 border border-primary/20">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-primary animate-spin" />
-                    <span className="text-sm text-primary font-medium">Analysis in progress...</span>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
           {/* Center - Stage Details */}
-          <div className={`transition-all duration-300 ${evidenceFocused ? 'col-span-9' : 'col-span-6'}`}>
-            <div className="glass-card rounded-xl p-6 shadow-lg">
+          <div
+            className={`transition-all duration-300 h-full min-h-0 ${evidenceFocused ? 'col-span-9' : 'col-span-6'}`}
+          >
+            {/* Results for whichever step is open. This column scrolls on its
+                own so a long memo or metric table never grows the page. */}
+            <div className="glass-card rounded-xl p-6 shadow-lg h-full min-h-0 overflow-y-auto">
               {!selectedStage || (!caseData?.documents || caseData.documents.length === 0) ? (
                 <div className="text-center py-12">
                   <Upload className="w-16 h-16 text-primary mx-auto mb-6" />
@@ -1048,49 +979,13 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                     </div>
                   </div>
 
-                  {/* Case Details */}
-                  <div className="grid grid-cols-2 gap-4 mb-6 p-4 rounded-lg bg-muted/30">
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-1">Business Name</div>
-                      <div className="font-semibold">{caseData?.business_name || '—'}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-1">Working Capital Amount</div>
-                      <div className="font-semibold text-primary">
-                        {caseData?.requested_amount 
-                          ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(caseData.requested_amount)
-                          : '—'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-1">Loan Purpose</div>
-                      <div className="font-semibold text-sm">{caseData?.purpose || 'Working Capital'}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-1">Repayment Tenure</div>
-                      <div className="font-semibold">{caseData?.tenure_months || 12} Months</div>
-                    </div>
-                  </div>
-
-                  {/* Stage Detail */}
-                  {selectedStage.detail && (
-                    <div className={`mb-6 p-4 rounded-lg border ${
-                      selectedStage.status === 'blocked' 
-                        ? 'bg-destructive/10 border-destructive/20' 
-                        : selectedStage.status === 'complete'
-                        ? 'bg-success/10 border-success/20'
-                        : 'bg-info/10 border-info/20'
-                    }`}>
-                      <div className="flex items-start gap-3">
-                        {selectedStage.status === 'blocked' && <AlertTriangle className="w-5 h-5 text-destructive mt-0.5" />}
-                        {selectedStage.status === 'complete' && <CheckCircle2 className="w-5 h-5 text-success mt-0.5" />}
-                        {selectedStage.status === 'waiting' && <Clock className="w-5 h-5 text-info mt-0.5" />}
-                        <div className="flex-1">
-                          <div className="text-sm font-medium text-foreground">{selectedStage.detail}</div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                  {/* This step's own key figures.
+                      Replaces a block that repeated the same four application
+                      fields (name, amount, purpose, tenure) on every one of
+                      the eight steps, pushing each agent's actual finding
+                      below the fold. Those application facts now appear once
+                      in the page header, and on the Application step itself. */}
+                  <StageHeadline stageName={selectedStage.name} caseData={caseData} />
 
                   {/* Financial Metrics - grouped into collapsible, plain-language sections */}
                   {selectedStage.name === 'financial_analysis' && caseData?.financial?.metrics && caseData.financial.metrics.length > 0 && (
@@ -1102,31 +997,26 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         </span>
                       </div>
 
-                      {/* AI interpretation - full text, not truncated. Falls back honestly if the LLM call failed. */}
                       {caseData.financial.llm_analysis && (
-                        <div className="mb-4 p-3 rounded-lg bg-primary/5 border border-primary/15">
-                          <div className="flex items-start gap-2">
-                            <Sparkles className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-                            <div>
-                              <div className="text-xs font-semibold text-primary mb-1 flex items-center gap-2">
-                                AI Risk Assessment
-                                {caseData.financial.llm_analysis.llm_used !== false && caseData.financial.llm_analysis.risk_level && (
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${
-                                    caseData.financial.llm_analysis.risk_level === 'high' ? 'bg-destructive/15 text-destructive'
-                                    : caseData.financial.llm_analysis.risk_level === 'low' ? 'bg-success/15 text-success'
-                                    : 'bg-warning/15 text-warning'
-                                  }`}>
-                                    {caseData.financial.llm_analysis.risk_level} risk
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-foreground leading-relaxed">
-                                {caseData.financial.llm_analysis.llm_used === false
-                                  ? 'AI interpretation is temporarily unavailable (the model provider was unreachable or rate-limited). The computed ratios above are unaffected - only this narrative summary is missing. Try re-analyzing the case in a few minutes.'
-                                  : caseData.financial.llm_analysis.interpretation}
-                              </div>
-                            </div>
-                          </div>
+                        <div className="mb-4">
+                          <AiNarrative
+                            title="Risk assessment"
+                            body={caseData.financial.llm_analysis.interpretation}
+                            verdict={
+                              caseData.financial.llm_analysis.risk_level
+                                ? `${caseData.financial.llm_analysis.risk_level} risk`
+                                : null
+                            }
+                            verdictTone={
+                              caseData.financial.llm_analysis.risk_level === 'low'
+                                ? 'good'
+                                : caseData.financial.llm_analysis.risk_level === 'high'
+                                  ? 'bad'
+                                  : 'warn'
+                            }
+                            available={caseData.financial.llm_analysis.llm_used !== false}
+                            unavailableNote="The written assessment could not be produced on this run. The ratios below are calculated independently and are unaffected."
+                          />
                         </div>
                       )}
 
@@ -1228,27 +1118,22 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                     <div className="mb-6">
                       <h3 className="text-sm font-semibold mb-3 text-foreground">Reconciliation Findings</h3>
 
-                      {/* AI interpretation - full text. Falls back honestly if the LLM call failed. */}
                       {caseData.reconciliation.llm_analysis && (
-                        <div className="mb-4 p-3 rounded-lg bg-primary/5 border border-primary/15">
-                          <div className="flex items-start gap-2">
-                            <Sparkles className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-                            <div>
-                              <div className="text-xs font-semibold text-primary mb-1 flex items-center gap-2">
-                                AI Discrepancy Assessment
-                                {caseData.reconciliation.llm_analysis.llm_used !== false && caseData.reconciliation.llm_analysis.materiality_pct !== undefined && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-muted text-muted-foreground">
-                                    {caseData.reconciliation.llm_analysis.materiality_pct.toFixed(1)}% of reported sales
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-foreground leading-relaxed">
-                                {caseData.reconciliation.llm_analysis.llm_used === false
-                                  ? 'AI interpretation is temporarily unavailable (the model provider was unreachable or rate-limited). The findings above are computed directly from the data and are unaffected. Try re-analyzing the case in a few minutes.'
-                                  : caseData.reconciliation.llm_analysis.llm_interpretation}
-                              </div>
-                            </div>
-                          </div>
+                        <div className="mb-4">
+                          <AiNarrative
+                            title="What the gap looks like"
+                            body={caseData.reconciliation.llm_analysis.llm_interpretation}
+                            verdict={
+                              caseData.reconciliation.llm_analysis.materiality_pct !== undefined
+                                ? `${caseData.reconciliation.llm_analysis.materiality_pct.toFixed(1)}% of reported sales`
+                                : null
+                            }
+                            verdictTone={
+                              (caseData.reconciliation.llm_analysis.materiality_pct ?? 0) > 5 ? 'bad' : 'good'
+                            }
+                            available={caseData.reconciliation.llm_analysis.llm_used !== false}
+                            unavailableNote="The written assessment could not be produced on this run. The findings below are computed directly from the documents and are unaffected."
+                          />
                         </div>
                       )}
 
@@ -1398,31 +1283,22 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         </div>
                       )}
 
-                      {/* AI interpretation - full text. Falls back honestly if the LLM call failed. */}
                       {caseData.cashflow.llm_analysis && (
-                        <div className="mb-4 p-3 rounded-lg bg-primary/5 border border-primary/15">
-                          <div className="flex items-start gap-2">
-                            <Sparkles className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-                            <div>
-                              <div className="text-xs font-semibold text-primary mb-1 flex items-center gap-2">
-                                AI Repayment Capacity Assessment
-                                {caseData.cashflow.llm_analysis.llm_used !== false && caseData.cashflow.llm_analysis.repayment_adequacy && (
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${
-                                    caseData.cashflow.llm_analysis.repayment_adequacy === 'strong' ? 'bg-success/15 text-success'
-                                    : caseData.cashflow.llm_analysis.repayment_adequacy === 'inadequate' ? 'bg-destructive/15 text-destructive'
-                                    : 'bg-warning/15 text-warning'
-                                  }`}>
-                                    {caseData.cashflow.llm_analysis.repayment_adequacy}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-foreground leading-relaxed">
-                                {caseData.cashflow.llm_analysis.llm_used === false
-                                  ? 'AI interpretation is temporarily unavailable (the model provider was unreachable or rate-limited). The DSCR and cash flow figures above are computed directly and are unaffected. Try re-analyzing the case in a few minutes.'
-                                  : caseData.cashflow.llm_analysis.llm_interpretation}
-                              </div>
-                            </div>
-                          </div>
+                        <div className="mb-4">
+                          <AiNarrative
+                            title="Can they service the loan?"
+                            body={caseData.cashflow.llm_analysis.llm_interpretation}
+                            verdict={caseData.cashflow.llm_analysis.repayment_adequacy || null}
+                            verdictTone={
+                              caseData.cashflow.llm_analysis.repayment_adequacy === 'strong'
+                                ? 'good'
+                                : caseData.cashflow.llm_analysis.repayment_adequacy === 'inadequate'
+                                  ? 'bad'
+                                  : 'warn'
+                            }
+                            available={caseData.cashflow.llm_analysis.llm_used !== false}
+                            unavailableNote="The written assessment could not be produced on this run. The debt service and cash flow figures are computed directly and are unaffected."
+                          />
                         </div>
                       )}
 
@@ -1461,27 +1337,26 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         </span>
                       </div>
 
-                      {/* AI interpretation - full text. Falls back honestly if the LLM call failed. */}
                       {caseData.policy_result?.llm_analysis && (
-                        <div className="mb-4 p-3 rounded-lg bg-primary/5 border border-primary/15">
-                          <div className="flex items-start gap-2">
-                            <Sparkles className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-                            <div>
-                              <div className="text-xs font-semibold text-primary mb-1 flex items-center gap-2">
-                                AI Policy Interpretation
-                                {caseData.policy_result.llm_analysis.llm_used !== false && caseData.policy_result.llm_analysis.policy_recommendation && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-muted text-muted-foreground">
-                                    {caseData.policy_result.llm_analysis.policy_recommendation.replace(/_/g, ' ')}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-foreground leading-relaxed">
-                                {caseData.policy_result.llm_analysis.llm_used === false
-                                  ? 'AI interpretation is temporarily unavailable (the model provider was unreachable or rate-limited). The checklist above reflects the real deterministic policy comparison and is unaffected. Try re-analyzing the case in a few minutes.'
-                                  : caseData.policy_result.llm_analysis.llm_interpretation}
-                              </div>
-                            </div>
-                          </div>
+                        <div className="mb-4">
+                          <AiNarrative
+                            title="How the policy applies here"
+                            body={caseData.policy_result.llm_analysis.llm_interpretation}
+                            verdict={
+                              caseData.policy_result.llm_analysis.policy_recommendation
+                                ? caseData.policy_result.llm_analysis.policy_recommendation.replace(/_/g, ' ')
+                                : null
+                            }
+                            verdictTone={
+                              (caseData.policy_result.llm_analysis.policy_recommendation || '').includes('reject')
+                                ? 'bad'
+                                : (caseData.policy_result.llm_analysis.policy_recommendation || '').includes('compliant')
+                                  ? 'good'
+                                  : 'warn'
+                            }
+                            available={caseData.policy_result.llm_analysis.llm_used !== false}
+                            unavailableNote="The written assessment could not be produced on this run. The checklist below is a deterministic policy comparison and is unaffected."
+                          />
                         </div>
                       )}
 
@@ -1722,13 +1597,9 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                             setSubmittingDecision(true);
                             setDecisionError(null);
                             try {
-                              const response = await fetch(`${import.meta.env.VITE_API_BASE}/cases/${caseId}/decision`, {
+                              const response = await fetch(`${API_BASE}/cases/${caseId}/decision`, {
                                 method: 'POST',
-                                headers: {
-                                  'Content-Type': 'application/json',
-                                  'X-Officer-Id': 'officer-1',
-                                  'X-Officer-Role': 'officer',
-                                },
+                                headers: deskJsonHeaders(),
                                 body: JSON.stringify({
                                   decision: decisionChoice,
                                   conditions: decisionChoice === 'approve' ? decisionConditions : '',
@@ -1755,41 +1626,20 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                             <div className="p-6 rounded-lg bg-muted/30 border border-border">
                               <div className="text-xs text-muted-foreground mb-4">RECORD UNDERWRITING DECISION</div>
 
+              {/* One figure, with the derivation one click away. Three
+                  figures side by side (requested / sanctionable / ceiling)
+                  invited the question this panel now answers, and the
+                  ceiling on show was the 3.5x one even when the amount had
+                  been capped at 3x. */}
                               {rec && (
                                 <div className="mb-4 pb-4 border-b border-border">
-                                  <div className="grid grid-cols-3 gap-4 text-sm">
-                                    <div>
-                                      <div className="text-muted-foreground">Requested</div>
-                                      <div className="font-semibold">
-                                        {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(rec.requested_amount || 0)}
-                                      </div>
-                                    </div>
-                                    <div>
-                                      <div className="text-muted-foreground">AI Sanctionable</div>
-                                      <div className="font-semibold text-info">
-                                        {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(rec.recommended_amount || 0)}
-                                      </div>
-                                    </div>
-                                    <div>
-                                      <div className="text-muted-foreground">Eligibility Ceiling</div>
-                                      <div className="font-semibold">
-                                        {rec.eligibility_ceiling != null
-                                          ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(rec.eligibility_ceiling)
-                                          : 'N/A'}
-                                      </div>
-                                    </div>
-                                  </div>
-                                  {!rec.recommended_amount && rec.eligibility_ceiling ? (
-                                    <div className="mt-3 flex items-start gap-2 text-xs text-warning">
-                                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                                      <span>
-                                        AI Sanctionable shows ₹0 because a critical policy check (e.g. DSCR) could not be computed from the
-                                        uploaded documents — not because the business is ineligible. The Eligibility Ceiling is the amount
-                                        implied by cash flow alone, with that check excluded. You can approve a partial amount up to this
-                                        ceiling with conditions, using your judgment on the missing check.
-                                      </span>
-                                    </div>
-                                  ) : null}
+                                  <AmountBasis
+                                    requested={rec.requested_amount || 0}
+                                    recommended={rec.recommended_amount || 0}
+                                    ceiling={rec.eligibility_ceiling ?? null}
+                                    decision={rec.decision}
+                                    basis={rec.basis}
+                                  />
                                 </div>
                               )}
 
@@ -1953,98 +1803,124 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         </details>
                       )}
 
-                      {/* Upload Missing Documents */}
-                      {(caseData.coverage.blockers?.length > 0 || caseData.coverage.warnings?.length > 0) && (
-                        <div className="p-4 rounded-lg bg-info/10 border border-info/20">
-                          <div className="flex items-start gap-3 mb-3">
-                            <FileText className="w-5 h-5 text-info mt-0.5 flex-shrink-0" />
-                            <div className="flex-1">
-                              <div className="text-sm font-semibold text-info mb-1">Upload Missing Documents</div>
-                              <div className="text-xs text-muted-foreground">
-                                Upload the required documents to continue analysis. Critical documents must be provided.
+                      {/* Document actions.
+                          Previously the upload control was a full-width block
+                          and Re-Analyze trailed underneath it with no wrapper,
+                          so the two buttons had different widths, no gap, and
+                          clashing colours. They are now one aligned row of
+                          equal-height controls, with the heading reflecting
+                          whether anything is actually blocking. */}
+                      {(caseData.coverage.blockers?.length > 0 || caseData.coverage.warnings?.length > 0) && (() => {
+                        const hasBlockers = (caseData.coverage.blockers?.length ?? 0) > 0;
+                        const hasDocuments = (caseData?.documents?.length ?? 0) > 0;
+                        return (
+                          <div
+                            className={`p-4 rounded-lg border ${
+                              hasBlockers
+                                ? 'bg-destructive/5 border-destructive/20'
+                                : 'bg-warning/5 border-warning/25'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 mb-4">
+                              <FileText
+                                className={`w-5 h-5 mt-0.5 flex-shrink-0 ${
+                                  hasBlockers ? 'text-destructive' : 'text-warning'
+                                }`}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="text-sm font-semibold text-foreground mb-1">
+                                  {hasBlockers ? 'Documents are missing' : 'Some gaps in the documents'}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {hasBlockers
+                                    ? 'A required document could not be read or is absent. Analysis cannot complete without it.'
+                                    : 'The analysis ran, but parts of the period are not fully covered. Adding the gaps will sharpen the result.'}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <label className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors cursor-pointer ${
-                            uploading 
-                              ? 'bg-muted text-muted-foreground cursor-not-allowed' 
-                              : 'bg-primary text-primary-foreground hover:bg-primary/90'
-                          }`}>
-                            {uploading ? (
-                              <>
-                                <Clock className="w-4 h-4 animate-spin" />
-                                <span>Uploading...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Upload className="w-4 h-4" />
-                                <span>Upload Documents</span>
-                              </>
-                            )}
-                            <input
-                              type="file"
-                              multiple
-                              className="hidden"
-                              disabled={uploading}
-                              onChange={(e) => handleDocumentUpload(e.target.files)}
-                            />
-                          </label>
 
-                          {/* Re-Analyze Button */}
-                          {caseData?.documents && caseData.documents.length > 0 && (
-                            <button
-                              onClick={async () => {
-                                try {
-                                  setBackendRunning(true);
-                                  setElapsed(0);
-                                  const response = await fetch(`${import.meta.env.VITE_API_BASE}/cases/${caseId}/analyze`, {
-                                    method: 'POST',
-                                    headers: {
-                                      'X-Officer-Id': 'officer-1',
-                                      'X-Officer-Role': 'officer',
-                                    },
-                                  });
-                                  if (!response.ok) throw new Error('Re-analysis failed');
-                                  console.log('Re-analysis triggered successfully');
-                                  // Reload case data
-                                  const caseResponse = await fetch(`${import.meta.env.VITE_API_BASE}/cases/${caseId}`, {
-                                    headers: {
-                                      'X-Officer-Id': 'officer-1',
-                                      'X-Officer-Role': 'officer',
-                                    },
-                                  });
-                                  if (caseResponse.ok) {
-                                    const updatedCase = await caseResponse.json();
-                                    setCaseData(updatedCase);
-                                  }
-                                } catch (error) {
-                                  console.error('Re-analysis error:', error);
-                                  alert('Failed to trigger re-analysis');
-                                  setBackendRunning(false);
-                                }
-                              }}
-                              disabled={analyzing}
-                              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-                                analyzing
-                                  ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                                  : 'bg-success text-white hover:bg-success/90'
-                              }`}
-                            >
-                              {analyzing ? (
-                                <>
-                                  <Clock className="w-4 h-4 animate-spin" />
-                                  <span>Analyzing...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Calculator className="w-4 h-4" />
-                                  <span>Re-Analyze</span>
-                                </>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <label
+                                className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-sm font-medium transition-colors ${
+                                  uploading
+                                    ? 'bg-muted text-muted-foreground cursor-not-allowed'
+                                    : 'bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer'
+                                }`}
+                              >
+                                {uploading ? (
+                                  <>
+                                    <Clock className="w-4 h-4 animate-spin" />
+                                    <span>Uploading</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Upload className="w-4 h-4" />
+                                    <span>Add documents</span>
+                                  </>
+                                )}
+                                <input
+                                  type="file"
+                                  multiple
+                                  className="hidden"
+                                  disabled={uploading}
+                                  onChange={(e) => {
+                                    handleDocumentUpload(e.target.files);
+                                    e.currentTarget.value = '';
+                                  }}
+                                />
+                              </label>
+
+                              {hasDocuments && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      setRunStartedAt(Date.now());
+                                      setAutoFollow(true);
+                                      setBackendRunning(true);
+                                      const response = await fetch(`${API_BASE}/cases/${caseId}/analyze`, {
+                                        method: 'POST',
+                                        headers: deskAuthHeaders(),
+                                      });
+                                      if (!response.ok) throw new Error('Re-analysis failed');
+                                      const caseResponse = await fetch(`${API_BASE}/cases/${caseId}`, {
+                                        headers: deskAuthHeaders(),
+                                      });
+                                      if (caseResponse.ok) {
+                                        setCaseData(await caseResponse.json());
+                                      }
+                                    } catch (error) {
+                                      console.error('Re-analysis error:', error);
+                                      setBackendRunning(false);
+                                    }
+                                  }}
+                                  disabled={analyzing}
+                                  // Secondary treatment: re-running is an
+                                  // alternative to uploading, not a success
+                                  // action, so it no longer renders green.
+                                  className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-sm font-medium border transition-colors ${
+                                    analyzing
+                                      ? 'border-border text-muted-foreground cursor-not-allowed'
+                                      : 'border-border text-foreground hover:bg-muted'
+                                  }`}
+                                >
+                                  {analyzing ? (
+                                    <>
+                                      <Clock className="w-4 h-4 animate-spin" />
+                                      <span>Analysing</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Calculator className="w-4 h-4" />
+                                      <span>Run again</span>
+                                    </>
+                                  )}
+                                </button>
                               )}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </>
@@ -2070,8 +1946,11 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
               </button>
             </div>
           ) : (
-          <div className="col-span-3">
-            <div className="glass-card rounded-xl p-5 shadow-lg sticky top-6 max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
+          <div className="col-span-3 h-full min-h-0">
+            {/* `sticky` and a viewport-derived max-height are no longer
+                needed now the page itself does not scroll — the column just
+                fills its grid cell and scrolls internally. */}
+            <div className="glass-card rounded-xl p-5 shadow-lg h-full min-h-0 flex flex-col overflow-hidden">
               <div className="flex items-center gap-2 mb-4">
                 <div className={`w-2 h-2 rounded-full ${
                   analyzing ? 'bg-warning animate-pulse' : 
@@ -2175,8 +2054,8 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                           <Clock className="w-4 h-4 text-primary animate-spin" />
                           <div className="text-xs text-primary font-medium">
                             {pacedStages[activeIndex]
-                              ? `${getStageActivityLabel(pacedStages[activeIndex].name)}... (${elapsed.toFixed(1)}s elapsed)`
-                              : `Processing... ${elapsed.toFixed(1)}s elapsed`}
+                              ? `${getStageActivityLabel(pacedStages[activeIndex].name)} (${formatElapsed(elapsed)})`
+                              : `Processing (${formatElapsed(elapsed)})`}
                           </div>
                         </div>
                       </div>
@@ -2692,9 +2571,21 @@ function LoanRecommendationCard({ cam, caseData }: { cam: any; caseData: CaseDat
             </button>
             {showEligibility && (
               <div className="mt-3 pt-3 border-t border-white/20 text-sm">
-                Based on cash flow analysis (3.5x average monthly credits), this business may be
-                eligible for up to <strong>₹{rec.eligibilityCeiling!.toLocaleString('en-IN')}</strong> if
-                a higher amount is requested. This is an eligibility estimate, not a sanction.
+                On cash flow alone ({String(Number(structured?.basis?.benchmark_multiple ?? 3.5))}x average
+                monthly credits), this business could carry up to{' '}
+                <strong>₹{rec.eligibilityCeiling!.toLocaleString('en-IN')}</strong> if a higher amount were
+                requested. An eligibility estimate, not a sanction.
+                {/* The amount above may have been capped at a lower multiple than this
+                    ceiling — say so rather than leaving the gap unexplained. */}
+                {structured?.basis?.applied_multiple != null
+                  && structured.basis.applied_multiple < (structured.basis.benchmark_multiple ?? 3.5) ? (
+                  <span className="block mt-2 opacity-90">
+                    The recommendation itself was sized at{' '}
+                    {String(Number(structured.basis.applied_multiple))}x, not{' '}
+                    {String(Number(structured.basis.benchmark_multiple ?? 3.5))}x, because some policy
+                    checks are still unresolved.
+                  </span>
+                ) : null}
               </div>
             )}
           </div>

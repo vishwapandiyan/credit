@@ -2,16 +2,14 @@ import { useState, useEffect } from 'react';
 import Dashboard from './pages/Dashboard';
 import AgenticUnderwriting from './pages/AgenticUnderwriting';
 import MsmeLandingPage from './pages/MsmeLandingPage';
-import DummySignIn from './pages/DummySignIn';
-import { ArrowLeft } from 'lucide-react';
+import OfficerSignIn from './pages/OfficerSignIn';
 import CopilotWidget from './components/copilot/CopilotWidget';
 import { useCopilotContextStore } from './store/useCopilotContextStore';
 
-// Placeholder front door only — not real authentication. The desk's actual
-// access control is the X-Officer-Id/X-Officer-Role headers already sent on
-// every API call. This flag just remembers that the visitor clicked through
-// the landing + dummy sign-in once this session, so a refresh or an
-// in-app navigation doesn't bounce them back to the landing page.
+// Remembers that this session got through sign-in, so a refresh or an in-app
+// navigation doesn't bounce the officer back to the landing page. It is not
+// the access control: that is the bearer token issued by /desk/login (or the
+// officer headers in development), which lib/deskAuth attaches to every call.
 const ENTERED_FLAG = 'msme_desk_entered';
 
 export default function App() {
@@ -45,9 +43,18 @@ export default function App() {
     setShowSignIn(false);
   };
 
+  const handleLogout = () => {
+    sessionStorage.removeItem(ENTERED_FLAG);
+    sessionStorage.removeItem('desk_token');
+    setEntered(false);
+    setShowSignIn(false);
+    setView('dashboard');
+    setActiveCaseId(null);
+  };
+
   if (!entered) {
     if (showSignIn) {
-      return <DummySignIn onSignedIn={completeSignIn} onBack={() => setShowSignIn(false)} />;
+      return <OfficerSignIn onSignedIn={completeSignIn} onBack={() => setShowSignIn(false)} />;
     }
     return <MsmeLandingPage onEnter={() => setShowSignIn(true)} />;
   }
@@ -65,19 +72,12 @@ export default function App() {
   return (
     <div className="min-h-screen">
       {view === 'dashboard' ? (
-        <Dashboard onNavigateToAgentic={navigateToAgentic} />
+        <Dashboard onNavigateToAgentic={navigateToAgentic} onLogout={handleLogout} />
       ) : activeCaseId ? (
-        <>
-          {/* Back Button */}
-          <button
-            onClick={navigateToDashboard}
-            className="fixed top-4 left-4 z-50 glass-card px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:bg-card/80 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="text-sm font-medium">Back to Dashboard</span>
-          </button>
-          <AgenticUnderwriting caseId={activeCaseId} onBackToDashboard={navigateToDashboard} />
-        </>
+        // The case page owns its own back control in its header. A second
+        // fixed-position button was previously rendered here at top-left,
+        // which sat on top of that header and clipped the page title.
+        <AgenticUnderwriting caseId={activeCaseId} onBackToDashboard={navigateToDashboard} />
       ) : null}
       {/* Persistent floating copilot — mounted once here so it survives
           navigation between Dashboard and the case detail view, and never

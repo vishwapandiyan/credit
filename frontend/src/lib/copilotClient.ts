@@ -1,18 +1,14 @@
 // API client for Agent 7's copilot endpoints (POST /cases/{id}/copilot/*).
-// Mirrors the desk's existing auth header pattern already used throughout
-// AgenticUnderwriting.tsx (X-Officer-Id / X-Officer-Role), rather than
-// inventing a new auth mechanism for just this feature.
+// Auth is shared with the rest of the desk via lib/deskAuth, so copilot tool
+// calls are attributed to the same officer as everything else. This previously
+// hardcoded 'officer-1' and sent no bearer token, which meant that once
+// sign-in began issuing real tokens, copilot actions were logged against a
+// different officer than the one actually signed in.
 import { API_BASE } from './config';
-
-const OFFICER_ID = 'officer-1';
+import { currentOfficerId, deskJsonHeaders } from './deskAuth';
 
 function headers(extra?: Record<string, string>): Record<string, string> {
-  return {
-    'Content-Type': 'application/json',
-    'X-Officer-Id': OFFICER_ID,
-    'X-Officer-Role': 'officer',
-    ...(extra || {}),
-  };
+  return deskJsonHeaders(extra || {});
 }
 
 export interface ToolResultPayload {
@@ -184,4 +180,6 @@ export const copilotClient = {
   },
 };
 
-export { OFFICER_ID };
+// Re-exported for existing consumers. Resolved per-call now rather than being
+// a module constant, so it follows the signed-in officer.
+export { currentOfficerId };

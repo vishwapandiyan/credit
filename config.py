@@ -7,8 +7,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENAI_API_KEY")
+
+# Single model for every agent on the desk. Groq was removed as a provider:
+# its key was never configured here, so the multi-provider ladder only ever
+# reached Gemini anyway, while the Groq-specific retry and fallback branches
+# stayed in the hot path and made failures harder to read. One provider, one
+# model, named in one place.
+GEMINI_MODEL = "gemini-3.8-flash"
 
 # Feature flags
 # Disable usage of DTI score in decisioning when False
@@ -23,13 +29,10 @@ def _is_rate_limit_error(exc: Exception) -> bool:
 def normalize_llm_content(response) -> str:
     """Safely extract plain text from any LangChain chat response.
 
-    Different providers shape `.content` differently: Groq/OpenAI-style
-    models return a plain string, but Gemini (ChatGoogleGenerativeAI) can
-    return a list of content parts (e.g. [{"type": "text", "text": "..."}])
-    instead. Every agent that builds a markdown memo from these responses
-    assumes a plain string, so this normalizes either shape into one - this
-    matters now that Groq rate-limit fallback can genuinely hand a Gemini
-    response to code that previously only ever saw Groq's string content.
+    Gemini (ChatGoogleGenerativeAI) may return `.content` as a list of
+    content parts (e.g. [{"type": "text", "text": "..."}]) rather than a
+    plain string. Every agent that builds a markdown memo from these
+    responses assumes a string, so this flattens either shape into one.
     """
     content = getattr(response, "content", None)
     if content is None:
@@ -49,64 +52,38 @@ def normalize_llm_content(response) -> str:
     return str(content)
 
 
-def _gemini_fallback_llm(source_llm) -> "object | None":
-    """Build a Gemini client matching the temperature of the LLM that just
-    hit a rate limit, so a mid-pipeline provider switch doesn't change the
-    agent's intended behavior - only which provider answers the call.
+async def llm_invoke_with_retry(llm, messages, max_retries=3, base_delay=2.0, max_total_wait=20.0):
+    """Invoke the model, retrying with backoff when rate-limited (429).
+
+    Gemini is the only provider now, so there is no cross-provider fallback to
+    attempt — a 429 means waiting or giving up. Total backoff is therefore
+    capped: the previous version could sit in exponential sleeps for a long
+    time per call, and with several agents each retrying, a single run stalled
+    for minutes with nothing to show for it. Better to surface the limit
+    quickly so the stage reports a real failure the officer can act on.
     """
-    if not GEMINI_API_KEY:
-        return None
-    try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        temperature = getattr(source_llm, "temperature", 0.3)
-        return ChatGoogleGenerativeAI(
-            model="gemini-3.8-flash",
-            google_api_key=GEMINI_API_KEY,
-            temperature=temperature,
-        )
-    except Exception:
-        return None
-
-
-async def llm_invoke_with_retry(llm, messages, max_retries=3, base_delay=1.5):
-    """Invoke LLM with exponential backoff retry for rate limits (429).
-
-    Groq is the default first choice (fast, generous free tier for normal
-    use). If Groq is rate-limited and retries are exhausted, this falls back
-    to Gemini (configured in the environment) for this call only, rather than
-    failing the agent's analysis outright. Groq remains the first choice for
-    every subsequent call - this is a per-call fallback, not a permanent
-    provider switch.
-    """
-    is_groq = llm.__class__.__name__ == "ChatGroq"
     last_rate_limit_error: Exception | None = None
+    waited = 0.0
 
     for attempt in range(max_retries):
         try:
             return await llm.ainvoke(messages)
         except Exception as e:
-            if _is_rate_limit_error(e):
-                last_rate_limit_error = e
-                if attempt < max_retries - 1:
-                    delay = base_delay * (2 ** attempt)
-                    print(f"  ⏳ Rate limited, retrying in {delay:.1f}s (attempt {attempt + 1}/{max_retries})")
-                    await asyncio.sleep(delay)
-                    continue
-            else:
+            if not _is_rate_limit_error(e):
                 raise
-
-    # Retries on the original provider are exhausted due to rate limiting.
-    # If this was Groq and a Gemini key is configured, fall back to Gemini
-    # for this call instead of giving up.
-    if is_groq and last_rate_limit_error is not None:
-        fallback = _gemini_fallback_llm(llm)
-        if fallback is not None:
-            print("  🔁 Groq rate limit exhausted, falling back to Gemini for this call")
-            try:
-                return await fallback.ainvoke(messages)
-            except Exception as fallback_exc:
-                print(f"  ⚠️ Gemini fallback also failed: {fallback_exc.__class__.__name__}: {str(fallback_exc)[:120]}")
-                raise last_rate_limit_error from fallback_exc
+            last_rate_limit_error = e
+            if attempt >= max_retries - 1:
+                break
+            delay = min(base_delay * (2 ** attempt), max(0.0, max_total_wait - waited))
+            if delay <= 0:
+                print(f"  ⏳ Rate limit backoff budget of {max_total_wait:.0f}s is used up, giving up")
+                break
+            waited += delay
+            print(
+                f"  ⏳ Gemini rate limited, retrying in {delay:.1f}s "
+                f"(attempt {attempt + 1}/{max_retries})"
+            )
+            await asyncio.sleep(delay)
 
     raise last_rate_limit_error
 
@@ -137,66 +114,62 @@ _setup_redis_cache()
 
 
 def get_master_llm():
-    """Sales/Advisor Agent — tries Gemini → Groq → OpenRouter."""
+    """Conversational agents. Gemini."""
     return _get_llm_with_fallback(temperature=0.4)
 
 
 def get_extraction_llm():
-    """Registration Agent — tries Groq (fast) → Gemini."""
+    """Structured extraction. Gemini at temperature zero."""
     return _get_llm_with_fallback(temperature=0.0)
 
 
 def get_vision_llm():
-    """Document Agent — Gemini 3.8 Flash for multimodal OCR.
+    """Document Agent — Gemini for multimodal OCR.
 
     gemini-2.5-flash was retired for this API key (confirmed via a direct
     API call returning 404 "no longer available to new users, use
     models/gemini-3.8-flash"), so document vision extraction was silently
-    failing before this fix.
+    failing before that model was pinned.
     """
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(
-        model="gemini-3.8-flash",
+        model=GEMINI_MODEL,
         google_api_key=GEMINI_API_KEY,
-        temperature=0.0
+        temperature=0.0,
     )
 
 
 
 
+def _build_gemini(temperature: float):
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    return ChatGoogleGenerativeAI(
+        model=GEMINI_MODEL,
+        google_api_key=GEMINI_API_KEY,
+        temperature=temperature,
+    )
+
+
 def _get_llm_with_fallback(temperature: float = 0.3):
-    """Try multiple providers in order until one works."""
+    """Gemini for every agent, with OpenRouter kept only as a backstop.
+
+    Groq used to sit ahead of Gemini here. Its key was never configured, so
+    the branch was dead and every call already went to Gemini — while the
+    Groq-shaped retry and fallback code around it stayed live and obscured
+    what was actually happening on a rate limit. OpenRouter is retained
+    because it needs no extra work, but it is only reached if Gemini cannot
+    be constructed at all.
+    """
     errors = []
 
-    # Try 1: Groq (fastest, 30 RPM limit)
-    if GROQ_API_KEY:
-        try:
-            from langchain_groq import ChatGroq
-            llm = ChatGroq(
-                model="openai/gpt-oss-20b",
-                groq_api_key=GROQ_API_KEY,
-                temperature=temperature
-            )
-            print("   Using: Groq (gpt-oss-20b)")
-            return llm
-        except Exception as e:
-            errors.append(f"Groq: {str(e)[:60]}")
-
-    # Try 2: Gemini
     if GEMINI_API_KEY:
         try:
-            from langchain_google_genai import ChatGoogleGenerativeAI
-            llm = ChatGoogleGenerativeAI(
-                model="gemini-3.8-flash",
-                google_api_key=GEMINI_API_KEY,
-                temperature=temperature
-            )
-            print("   Using: Gemini (3.8-flash)")
+            llm = _build_gemini(temperature)
+            print(f"   Using: Gemini ({GEMINI_MODEL})")
             return llm
         except Exception as e:
             errors.append(f"Gemini: {str(e)[:60]}")
 
-    # Try 3: OpenRouter
     if OPENROUTER_API_KEY:
         try:
             from langchain_openai import ChatOpenAI
@@ -204,14 +177,15 @@ def _get_llm_with_fallback(temperature: float = 0.3):
                 model="meta-llama/llama-3.3-70b-instruct:free",
                 base_url="https://openrouter.ai/api/v1",
                 api_key=OPENROUTER_API_KEY,
-                temperature=temperature
+                temperature=temperature,
             )
             print("   Using: OpenRouter (llama-3.3-70b)")
             return llm
         except Exception as e:
             errors.append(f"OpenRouter: {str(e)[:60]}")
 
-    # All failed — return Groq anyway (will error at call time with clear message)
-    print(f"   All LLM providers failed: {errors}")
-    from langchain_groq import ChatGroq
-    return ChatGroq(model="openai/gpt-oss-20b", groq_api_key=GROQ_API_KEY or "missing", temperature=temperature)
+    # Nothing could be built. Return a Gemini client regardless so the failure
+    # surfaces at call time with a provider-specific message, rather than as a
+    # None dereference somewhere inside an agent.
+    print(f"   No LLM provider could be constructed: {errors}")
+    return _build_gemini(temperature)

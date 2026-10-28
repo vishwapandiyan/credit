@@ -1,4 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap');
+/* One typeface, used across its full range.
+   The desk previously loaded Inter *and* DM Sans — two neo-grotesque sans
+   faces that are perceptually indistinguishable at interface sizes, so the
+   pairing bought no hierarchy and cost an extra webfont request. Headings are
+   now differentiated the way a type specimen would do it: by weight and
+   tighter tracking, not by swapping to a second face that reads the same.
+   Inter also ships genuine tabular figures (tnum), which the ledger-style
+   figures throughout the desk depend on. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,122 +14,136 @@
 
 @layer base {
   :root {
-    /* BFSI Blue & Green Theme */
-    --background: 210 40% 98%;
-    --foreground: 215 25% 15%;
+    /* ---------------------------------------------------------------
+       MSME Underwriting Desk brand palette — exact hex source of truth.
+       These feed the semantic tokens below so every component using
+       hsl(var(--primary)) etc. picks up the same palette automatically.
+       --------------------------------------------------------------- */
+    --brand-deep-red: #B91F0E;
+    --brand-pale-yellow: #F8E99A;
+    --brand-sage-green: #98B15D;
+    --brand-black: #000000;
+    --brand-warm-white: #FFFCF5;
+    --brand-card-white: #FFFFFF;
+    --brand-secondary-text: #667085;
+    --brand-border: #EAE5D8;
+
+    /* Warm white / deep red / pale yellow / sage green theme */
+    --background: 42 100% 98%;
+    --foreground: 0 0% 0%;
 
     --card: 0 0% 100%;
-    --card-foreground: 215 25% 15%;
+    --card-foreground: 0 0% 0%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 215 25% 15%;
+    --popover-foreground: 0 0% 0%;
 
-    /* Primary: Deep Professional Blue */
-    --primary: 215 90% 35%;
-    --primary-foreground: 0 0% 100%;
-    --primary-light: 215 85% 95%;
-    --primary-dark: 215 90% 25%;
+    /* Primary: Deep Red */
+    --primary: 6 86% 39%;
+    --primary-foreground: 42 100% 98%;
+    --primary-light: 6 80% 94%;
+    --primary-dark: 6 86% 28%;
 
-    /* Secondary: Trust Green */
-    --secondary: 152 60% 40%;
-    --secondary-foreground: 0 0% 100%;
-    --secondary-light: 152 55% 95%;
-    --secondary-dark: 152 60% 30%;
+    /* Secondary: Pale Yellow */
+    --secondary: 50 87% 79%;
+    --secondary-foreground: 0 0% 0%;
+    --secondary-light: 50 85% 92%;
+    --secondary-dark: 50 70% 60%;
 
-    /* Accent: Teal blend */
-    --accent: 185 65% 45%;
-    --accent-foreground: 0 0% 100%;
+    /* Accent: Sage Green */
+    --accent: 78 35% 53%;
+    --accent-foreground: 0 0% 0%;
 
-    --muted: 210 30% 95%;
-    --muted-foreground: 215 15% 45%;
+    --muted: 43 30% 93%;
+    --muted-foreground: 221 13% 46%;
 
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 6 86% 39%;
+    --destructive-foreground: 42 100% 98%;
 
     /* Status colors */
-    --success: 152 60% 40%;
-    --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 100%;
-    --info: 215 90% 50%;
-    --info-foreground: 0 0% 100%;
+    --success: 78 35% 40%;
+    --success-foreground: 42 100% 98%;
+    --warning: 50 80% 55%;
+    --warning-foreground: 0 0% 0%;
+    --info: 6 86% 39%;
+    --info-foreground: 42 100% 98%;
 
-    --border: 214 25% 88%;
-    --input: 214 25% 88%;
-    --ring: 215 90% 35%;
+    --border: 43 30% 88%;
+    --input: 43 30% 88%;
+    --ring: 6 86% 39%;
 
     --radius: 0.75rem;
 
     /* Gradients */
-    --gradient-primary: linear-gradient(135deg, hsl(215 90% 35%) 0%, hsl(185 65% 45%) 100%);
-    --gradient-secondary: linear-gradient(135deg, hsl(152 60% 40%) 0%, hsl(185 65% 45%) 100%);
-    --gradient-hero: linear-gradient(135deg, hsl(215 90% 25%) 0%, hsl(215 90% 40%) 50%, hsl(185 65% 45%) 100%);
-    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(210 40% 98%) 100%);
-    --gradient-glass: linear-gradient(135deg, hsla(0, 0%, 100%, 0.9) 0%, hsla(210, 40%, 98%, 0.8) 100%);
+    --gradient-primary: linear-gradient(135deg, hsl(6 86% 35%) 0%, hsl(6 70% 48%) 100%);
+    --gradient-secondary: linear-gradient(135deg, hsl(50 87% 79%) 0%, hsl(78 35% 53%) 100%);
+    --gradient-hero: linear-gradient(135deg, hsl(6 86% 30%) 0%, hsl(6 80% 42%) 60%, hsl(50 80% 60%) 100%);
+    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(42 100% 98%) 100%);
+    --gradient-glass: linear-gradient(135deg, hsla(0, 0%, 100%, 0.92) 0%, hsla(42, 100%, 98%, 0.82) 100%);
 
     /* Shadows */
-    --shadow-sm: 0 1px 2px 0 hsla(215, 25%, 15%, 0.05);
-    --shadow-md: 0 4px 6px -1px hsla(215, 25%, 15%, 0.1), 0 2px 4px -2px hsla(215, 25%, 15%, 0.1);
-    --shadow-lg: 0 10px 15px -3px hsla(215, 25%, 15%, 0.1), 0 4px 6px -4px hsla(215, 25%, 15%, 0.1);
-    --shadow-xl: 0 20px 25px -5px hsla(215, 25%, 15%, 0.1), 0 8px 10px -6px hsla(215, 25%, 15%, 0.1);
-    --shadow-glow: 0 0 40px hsla(215, 90%, 35%, 0.2);
-    --shadow-success: 0 0 20px hsla(152, 60%, 40%, 0.3);
+    --shadow-sm: 0 1px 2px 0 hsla(0, 0%, 0%, 0.05);
+    --shadow-md: 0 4px 6px -1px hsla(0, 0%, 0%, 0.08), 0 2px 4px -2px hsla(0, 0%, 0%, 0.08);
+    --shadow-lg: 0 10px 15px -3px hsla(0, 0%, 0%, 0.08), 0 4px 6px -4px hsla(0, 0%, 0%, 0.08);
+    --shadow-xl: 0 20px 25px -5px hsla(0, 0%, 0%, 0.1), 0 8px 10px -6px hsla(0, 0%, 0%, 0.08);
+    --shadow-glow: 0 0 40px hsla(6, 86%, 39%, 0.2);
+    --shadow-success: 0 0 20px hsla(78, 35%, 40%, 0.25);
 
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 42 90% 97%;
+    --sidebar-foreground: 0 0% 12%;
+    --sidebar-primary: 6 86% 39%;
+    --sidebar-primary-foreground: 42 100% 98%;
+    --sidebar-accent: 43 30% 93%;
+    --sidebar-accent-foreground: 6 86% 32%;
+    --sidebar-border: 43 30% 88%;
+    --sidebar-ring: 6 86% 39%;
   }
 
   .dark {
-    --background: 215 30% 8%;
-    --foreground: 210 40% 98%;
+    --background: 0 0% 8%;
+    --foreground: 42 60% 95%;
 
-    --card: 215 30% 12%;
-    --card-foreground: 210 40% 98%;
+    --card: 0 0% 12%;
+    --card-foreground: 42 60% 95%;
 
-    --popover: 215 30% 12%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 42 60% 95%;
 
-    --primary: 215 85% 55%;
-    --primary-foreground: 215 30% 8%;
-    --primary-light: 215 40% 20%;
-    --primary-dark: 215 85% 65%;
+    --primary: 6 80% 52%;
+    --primary-foreground: 0 0% 8%;
+    --primary-light: 6 45% 20%;
+    --primary-dark: 6 85% 65%;
 
-    --secondary: 152 55% 50%;
-    --secondary-foreground: 215 30% 8%;
-    --secondary-light: 152 30% 15%;
-    --secondary-dark: 152 55% 60%;
+    --secondary: 50 75% 60%;
+    --secondary-foreground: 0 0% 8%;
+    --secondary-light: 50 30% 18%;
+    --secondary-dark: 50 75% 70%;
 
-    --accent: 185 60% 50%;
-    --accent-foreground: 215 30% 8%;
+    --accent: 78 30% 50%;
+    --accent-foreground: 0 0% 8%;
 
-    --muted: 215 25% 18%;
-    --muted-foreground: 215 15% 60%;
+    --muted: 0 0% 16%;
+    --muted-foreground: 43 10% 65%;
 
-    --destructive: 0 62.8% 45%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 6 75% 50%;
+    --destructive-foreground: 42 60% 95%;
 
-    --success: 152 55% 50%;
-    --warning: 38 92% 55%;
-    --info: 215 85% 55%;
+    --success: 78 30% 50%;
+    --warning: 50 75% 60%;
+    --info: 6 80% 52%;
 
-    --border: 215 25% 20%;
-    --input: 215 25% 20%;
-    --ring: 215 85% 55%;
+    --border: 0 0% 20%;
+    --input: 0 0% 20%;
+    --ring: 6 80% 52%;
 
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 0 0% 10%;
+    --sidebar-foreground: 42 50% 90%;
+    --sidebar-primary: 6 80% 52%;
+    --sidebar-primary-foreground: 0 0% 8%;
+    --sidebar-accent: 0 0% 16%;
+    --sidebar-accent-foreground: 42 50% 90%;
+    --sidebar-border: 0 0% 20%;
+    --sidebar-ring: 6 80% 52%;
   }
 }
 
@@ -135,8 +157,15 @@
     font-family: 'Inter', system-ui, sans-serif;
   }
 
+  /* Headings tighten optically as they get larger, which is what stops a
+     single-family page from reading flat. */
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.018em;
+  }
+
+  h1 {
+    letter-spacing: -0.028em;
   }
 }
 
@@ -279,6 +308,89 @@
   }
 }
 
+/* ---------------------------------------------------------------------
+   Officer desk — ledger typography and purposeful motion.
+
+   Figures on a credit desk are read in columns and compared, so every
+   numeral uses tabular (fixed-advance) figures. This keeps decimal points
+   aligned down a column and stops a changing number from nudging the
+   layout beside it. Proportional digits in a financial table are the usual
+   sign the type was never set by anyone actually reading the numbers.
+   --------------------------------------------------------------------- */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Stage hand-off: when a pipeline stage genuinely completes, the connector
+   to the next stage fills once, left to right. This encodes causality — one
+   agent finishing is what starts the next — rather than pulsing every node
+   for decoration. */
+@keyframes stageHandoff {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.stage-handoff {
+  transform-origin: left center;
+  animation: stageHandoff 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* A row or value that just committed settles once, drawing the eye to the
+   thing that changed and then getting out of the way. */
+@keyframes commitSettle {
+  0% { background-color: hsl(var(--primary) / 0.1); }
+  100% { background-color: transparent; }
+}
+
+.commit-settle {
+  animation: commitSettle 420ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-handoff,
+  .commit-settle {
+    animation: none;
+  }
+  .stage-handoff {
+    transform: scaleX(1);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Agent orbit — continuous 360° rotation.
+   .orbit-spin rotates the ring that carries the agent nodes. Each node's
+   inner content wrapper gets the exact opposite rotation
+   (.orbit-spin-counter) applied via an equal-duration, opposite-direction
+   animation, so icons/text stay upright while the ring itself keeps
+   turning — this is what keeps labels readable per the design spec
+   (section 8.4) without a JS per-frame transform calculation.
+   --------------------------------------------------------------------- */
+@keyframes orbitSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orbitSpinCounter {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+
+.orbit-spin {
+  animation: orbitSpin linear infinite;
+}
+
+.orbit-spin-counter {
+  animation: orbitSpinCounter linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-spin,
+  .orbit-spin-counter {
+    animation: none;
+  }
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -297,4 +409,852 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
+}
+
+/* =====================================================================
+   LANDING SURFACE — depth, glass, and the wave seam
+   =====================================================================
+
+   The marketing page is built on two fields: a deep ink-red hero and the
+   warm-white body, with animated waves as the seam between them.
+
+   That structure is what makes the glass real. Translucency and blur only
+   read as glass when there is something behind them to refract — on a flat
+   cream page, a blurred panel is indistinguishable from a plain one, which
+   is why the previous version looked washed out no matter how many borders
+   it had. The ink field gives the glass something to do.
+   ===================================================================== */
+
+:root {
+  /* Ink field: the brand red driven down to near-black so light panels and
+     type have somewhere to sit. Derived from --brand-deep-red, not invented
+     alongside it. */
+  --ink-900: #2A0703;
+  --ink-800: #450B04;
+  --ink-700: #5A0F06;
+  --ink-600: #7A1408;
+
+  /* Edge and fill values for glass over the ink field. */
+  --glass-fill-strong: rgba(255, 252, 245, 0.13);
+  --glass-fill: rgba(255, 252, 245, 0.07);
+  --glass-edge: rgba(255, 252, 245, 0.18);
+  --glass-edge-bright: rgba(255, 252, 245, 0.34);
+}
+
+/* The hero's base field, plus two drifting aurora pools that keep the
+   backdrop from reading as flat paint. Slow and low-contrast on purpose:
+   this is the surface the glass refracts, not a thing to look at. */
+.ink-field {
+  position: relative;
+  background:
+    radial-gradient(120% 90% at 78% 8%, var(--ink-600) 0%, transparent 56%),
+    radial-gradient(90% 80% at 8% 92%, var(--ink-700) 0%, transparent 60%),
+    linear-gradient(168deg, var(--ink-900) 0%, var(--ink-800) 58%, var(--ink-700) 100%);
+  isolation: isolate;
+}
+
+.ink-field::before,
+.ink-field::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.4;
+}
+
+.ink-field::before {
+  background: radial-gradient(circle at 30% 40%, hsl(6 86% 39% / 0.55) 0%, transparent 58%);
+  animation: auroraDriftA 26s ease-in-out infinite alternate;
+}
+
+.ink-field::after {
+  background: radial-gradient(circle at 70% 60%, hsl(50 87% 79% / 0.16) 0%, transparent 62%);
+  animation: auroraDriftB 34s ease-in-out infinite alternate;
+}
+
+@keyframes auroraDriftA {
+  from { transform: translate3d(-4%, -2%, 0) scale(1); }
+  to   { transform: translate3d(5%, 4%, 0) scale(1.12); }
+}
+
+@keyframes auroraDriftB {
+  from { transform: translate3d(3%, 3%, 0) scale(1.08); }
+  to   { transform: translate3d(-5%, -3%, 0) scale(1); }
+}
+
+/* A fine grain over the ink field. Without it, large areas of blurred
+   gradient band visibly on 8-bit displays. */
+.ink-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* --- Glass -------------------------------------------------------------
+   Four things together make glass legible: a translucent fill, a backdrop
+   blur, a bright top edge where light catches, and a shadow proving the
+   panel floats. Drop any one and it stops reading as a material. */
+.glass {
+  background: linear-gradient(145deg, var(--glass-fill-strong), var(--glass-fill));
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge-bright),
+    0 24px 60px -24px rgba(0, 0, 0, 0.6);
+}
+
+.glass-quiet {
+  background: var(--glass-fill);
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  border: 1px solid var(--glass-edge);
+}
+
+/* Interactive glass: lifts and brightens its edge on hover, so the surface
+   responds to the pointer instead of only tinting. */
+.glass-interactive {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms ease;
+}
+
+.glass-interactive:hover {
+  transform: translateY(-3px);
+  border-color: var(--glass-edge-bright);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge-bright),
+    0 32px 70px -26px rgba(0, 0, 0, 0.7);
+}
+
+/* --- Light-field cards -------------------------------------------------
+   The body sits on warm white, where glass has nothing to refract. Depth
+   there comes from a layered shadow and a lift instead. */
+.lift-card {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+}
+
+.lift-card:hover {
+  transform: translateY(-4px);
+  border-color: hsl(6 86% 39% / 0.28);
+  box-shadow:
+    0 2px 4px -2px hsl(12 40% 20% / 0.08),
+    0 18px 40px -16px hsl(12 40% 20% / 0.18);
+}
+
+/* A single light sweep across a surface on hover. Reads as a highlight
+   crossing glass rather than a colour change. */
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.sheen::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 252, 245, 0.16) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  opacity: 0;
+}
+
+.sheen:hover::after {
+  animation: sheenSweep 720ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes sheenSweep {
+  0%   { left: -60%; opacity: 0; }
+  30%  { opacity: 1; }
+  100% { left: 120%; opacity: 0; }
+}
+
+/* --- The wave seam ----------------------------------------------------
+   Each layer is a path twice the viewport wide whose waveform repeats on an
+   exact divisor of the shift distance, so translating by half the width
+   lands on an identical phase and the loop has no visible jump. Three
+   layers at different periods and speeds give parallax; a single layer
+   just slides.
+
+   Durations are 14-24s. The previous version had no animation at all, and
+   anything past ~30s on a short wavelength reads as static. */
+.wave-layer {
+  will-change: transform;
+  animation-name: waveDrift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes waveDrift {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+
+/* A slow vertical swell layered on top of the horizontal drift, so the
+   water rises and falls rather than only sliding sideways. */
+.wave-swell {
+  animation: waveSwell 9s ease-in-out infinite alternate;
+}
+
+@keyframes waveSwell {
+  from { transform: translateY(0); }
+  to   { transform: translateY(7px); }
+}
+
+/* --- Orbit pulse ------------------------------------------------------
+   A light travelling the orbit ring, showing work passing between agents.
+   This is the page's one piece of ambient motion that is actually about the
+   subject matter. */
+@keyframes ringPulse {
+  0%   { stroke-dashoffset: 0; opacity: 0; }
+  12%  { opacity: 0.9; }
+  88%  { opacity: 0.9; }
+  100% { stroke-dashoffset: -1000; opacity: 0; }
+}
+
+.ring-pulse {
+  animation: ringPulse 4.5s linear infinite;
+}
+
+/* Soft breathing glow for the active agent node. */
+@keyframes nodeGlow {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(50 87% 79% / 0.45); }
+  50%      { box-shadow: 0 0 0 10px hsl(50 87% 79% / 0); }
+}
+
+.node-glow {
+  animation: nodeGlow 2.6s ease-out infinite;
+}
+
+/* --- Reduced motion ---------------------------------------------------
+   Everything above is ambient. With reduced motion requested, all of it
+   stops and the waves hold a static phase; nothing is lost but movement. */
+@media (prefers-reduced-motion: reduce) {
+  .ink-field::before,
+  .ink-field::after,
+  .wave-layer,
+  .wave-swell,
+  .ring-pulse,
+  .node-glow {
+    animation: none !important;
+  }
+
+  .glass-interactive:hover,
+  .lift-card:hover {
+    transform: none;
+  }
+
+  .sheen:hover::after {
+    animation: none;
+  }
+}
+
+/* =====================================================================
+   AGENT THEATRE — showing seven specialists work one case
+   =====================================================================
+
+   A spinner says "the system is busy". For work that takes thirty seconds
+   and passes through eight stages, that is the wrong signal: the officer
+   cannot tell progress from a hang, and sees none of the work being done.
+
+   These primitives communicate four things a spinner cannot — which agent
+   holds the case right now, that data is moving between agents, how long
+   each one actually took, and what it found. Every value driving them comes
+   from real backend state (pipeline.stages[].status/detail and the
+   agent_runs[] timestamps); none of it is simulated.
+
+   Informed by current agentic-UX guidance, which converges on showing the
+   plan up front, naming the active step with a running time, streaming
+   partial results, and marking completion explicitly rather than relying on
+   an indeterminate spinner. Content rephrased for licensing compliance.
+     https://uxpatterns.dev/patterns/ai-intelligence/ai-loading-states
+     https://www.eleken.co/blog-posts/agentic-ux-examples
+     https://shop.smashingmagazine.com/2026/05/practical-interface-patterns-ai-transparency/
+   ===================================================================== */
+
+/* --- Data moving along a connector ----------------------------------
+   A dash travelling the path from a finished agent to the one now
+   working. This is the handoff, and it only runs on the edge that is
+   actually live. */
+@keyframes flowDash {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.flow-active {
+  stroke-dasharray: 6 6;
+  animation: flowDash 700ms linear infinite;
+}
+
+/* --- The working agent ----------------------------------------------
+   Concentric rings expanding outward: the node is drawing attention to
+   itself while it holds the case. Two rings offset in time so the pulse
+   reads as continuous rather than a single throb. */
+@keyframes agentHalo {
+  0% { transform: scale(0.82); opacity: 0.55; }
+  70% { opacity: 0; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+.agent-halo::before,
+.agent-halo::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1.5px solid var(--brand-deep-red);
+  animation: agentHalo 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.agent-halo::after {
+  animation-delay: 1s;
+}
+
+/* --- Indeterminate work bar -----------------------------------------
+   For a stage whose finish time genuinely isn't knowable: a band sweeping
+   left to right, which says "working" without claiming a percentage the
+   backend never reported. */
+@keyframes workSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.work-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 33%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--brand-deep-red),
+    transparent
+  );
+  animation: workSweep 1.4s ease-in-out infinite;
+}
+
+/* --- Thinking dots ---------------------------------------------------
+   Three dots cycling, used beside the name of whichever agent is active. */
+@keyframes thinkingDot {
+  0%, 60%, 100% { opacity: 0.25; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+.thinking-dot {
+  animation: thinkingDot 1.2s ease-in-out infinite;
+}
+
+.thinking-dot:nth-child(2) { animation-delay: 0.15s; }
+.thinking-dot:nth-child(3) { animation-delay: 0.3s; }
+
+/* --- A result arriving ----------------------------------------------
+   Plays once, when a stage transitions to complete. Draws the eye to the
+   finding rather than animating everything on every render. */
+@keyframes resultLand {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.result-land {
+  animation: resultLand 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* --- Event log entry ------------------------------------------------- */
+@keyframes logEnter {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.log-enter {
+  animation: logEnter 300ms ease-out both;
+}
+
+/* --- The parallel band ----------------------------------------------
+   Three agents genuinely run at once here (asyncio.gather in
+   msme/orchestrator.py), so the bracket marking them is real structure,
+   not decoration. */
+.parallel-bracket {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--brand-deep-red) 12%,
+    var(--brand-deep-red) 88%,
+    transparent 100%
+  );
+  opacity: 0.22;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-active,
+  .agent-halo::before,
+  .agent-halo::after,
+  .work-sweep::after,
+  .thinking-dot,
+  .result-land,
+  .log-enter {
+    animation: none;
+  }
+  /* Hold a visible mid-sweep position so the bar still reads as active. */
+  .work-sweep::after {
+    transform: translateX(100%);
+  }
+}
+
+/* =====================================================================
+   DESK SURFACE — depth on the light field
+   =====================================================================
+   The dashboard sits on warm white, where glass has nothing to refract, so
+   depth has to come from elevation instead. A flat fill behind flat
+   hairline-bordered boxes gives the eye nothing to rank, which is what made
+   the dashboard read as washed out.
+   ===================================================================== */
+
+/* A faint warm pool behind the content so panels sit *on* something. */
+.desk-field {
+  background-color: var(--brand-warm-white);
+  background-image:
+    radial-gradient(120% 60% at 50% -10%, hsl(6 86% 39% / 0.045) 0%, transparent 60%),
+    radial-gradient(80% 50% at 100% 0%, hsl(50 87% 79% / 0.14) 0%, transparent 55%);
+  background-attachment: local;
+}
+
+/* Panels on the light field: a two-step shadow reads as elevation, where a
+   single hairline border reads as a drawn rectangle. */
+.desk-panel {
+  background: var(--brand-card-white);
+  border: 1px solid var(--brand-border);
+  box-shadow:
+    0 1px 2px -1px hsl(12 40% 20% / 0.06),
+    0 8px 24px -14px hsl(12 40% 20% / 0.12);
+}
+
+/* Top accent marking a figure that wants action. Applied only when the count
+   is non-zero, so a quiet desk stays quiet. */
+.stat-accent {
+  position: relative;
+}
+
+.stat-accent::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+/* =====================================================================
+   AGENT RAIL — the left column
+   =====================================================================
+   One vertical spine, one row per agent. Three states only: waiting,
+   working, done. A credit officer should be able to read it without being
+   told how the system is built — no stage counts, no concurrency notes,
+   no agent taxonomy.
+   ===================================================================== */
+
+/* --- Working: a layered orbital scan ---------------------------------
+   Three elements compose the "this agent is thinking" state, because a
+   single rotating arc reads as an ordinary spinner:
+
+     1. a bright conic sweep circling the marker (the scan itself)
+     2. a counter-rotating fainter sweep, so the motion has depth rather
+        than one flat arc going round
+     3. an expanding halo ring pulsing outward, which carries the sense of
+        the agent reaching for data
+
+   All three ride the marker's own border-radius so they stay crisp at
+   40px, and all three stop under reduced-motion. */
+@keyframes railScan {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes railScanReverse {
+  to { transform: rotate(-360deg); }
+}
+
+.rail-scan {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 210deg,
+    hsl(6 86% 39% / 0.28) 290deg,
+    var(--brand-deep-red) 348deg,
+    transparent 360deg
+  );
+  animation: railScan 1.05s linear infinite;
+  pointer-events: none;
+}
+
+/* Second, slower sweep going the other way. */
+.rail-scan::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 180deg,
+    transparent 0deg,
+    transparent 260deg,
+    hsl(50 87% 79% / 0.5) 330deg,
+    transparent 360deg
+  );
+  animation: railScanReverse 1.9s linear infinite;
+}
+
+/* Halo pulsing outward from the marker. */
+@keyframes railHalo {
+  0% { transform: scale(0.95); opacity: 0.5; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+.rail-scan::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--brand-deep-red);
+  animation: railHalo 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Soft breathing fill behind a working marker, so the row reads as alive
+   even at a glance down the rail. */
+@keyframes railBreathe {
+  0%, 100% { opacity: 0.1; transform: scale(1); }
+  50% { opacity: 0.22; transform: scale(1.06); }
+}
+
+.rail-breathe {
+  animation: railBreathe 2.1s ease-in-out infinite;
+}
+
+/* --- The spine -------------------------------------------------------
+   Connects the agents. A completed segment is solid; the segment feeding
+   the agent now working carries a travelling pulse, which is the only
+   place motion appears on the spine. */
+@keyframes spineFlow {
+  from { background-position: 0 -24px; }
+  to { background-position: 0 0; }
+}
+
+.spine-live {
+  background-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--brand-deep-red) 45%,
+    var(--brand-deep-red) 55%,
+    transparent 100%
+  );
+  background-size: 100% 24px;
+  background-repeat: repeat-y;
+  animation: spineFlow 600ms linear infinite;
+}
+
+/* --- Tick landing ----------------------------------------------------
+   Plays once when an agent finishes: the tick scales in and a ring
+   expands away from it. This is the moment the officer is waiting for, so
+   it is the one thing on the rail allowed a flourish. */
+@keyframes tickPop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.tick-pop {
+  animation: tickPop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes tickRing {
+  0% { transform: scale(0.9); opacity: 0.6; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+
+.tick-ring::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--brand-sage-green);
+  animation: tickRing 620ms ease-out both;
+  pointer-events: none;
+}
+
+/* --- Auto-follow highlight -------------------------------------------
+   While the rail is following the live run, the row it has jumped to gets
+   a brief edge highlight so the officer can see why the panel changed. */
+@keyframes followGlow {
+  0% { box-shadow: 0 0 0 0 hsl(6 86% 39% / 0.3); }
+  100% { box-shadow: 0 0 0 7px hsl(6 86% 39% / 0); }
+}
+
+.follow-glow {
+  animation: followGlow 900ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-scan,
+  .rail-scan::before,
+  .rail-scan::after,
+  .rail-breathe,
+  .spine-live,
+  .tick-pop,
+  .tick-ring::after,
+  .follow-glow {
+    animation: none;
+  }
+  /* Hold a static arc so a working agent still looks distinct, and drop the
+     decorative second sweep and halo entirely. */
+  .rail-scan {
+    background: conic-gradient(from 0deg, var(--brand-deep-red) 0deg, transparent 90deg);
+  }
+  .rail-scan::before,
+  .rail-scan::after {
+    display: none;
+  }
+  .spine-live {
+    background: var(--brand-deep-red);
+  }
+}
+
+/* =====================================================================
+   AI NARRATIVE PROSE
+   =====================================================================
+   Typography for the model's written assessments. These arrive as markdown
+   and were previously printed raw, so the officer saw `### 1. Overall Risk`
+   and `**Low to Moderate**` as literal text. Rendered properly, the scale
+   still has to stay inside a card: a model-emitted `###` is a subsection
+   here, not a page heading.
+   ===================================================================== */
+
+.ai-prose > *:first-child {
+  margin-top: 0;
+}
+
+.ai-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.ai-prose-heading {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #000;
+  margin: 0.9rem 0 0.35rem;
+  letter-spacing: -0.005em;
+}
+
+.ai-prose-p {
+  margin: 0 0 0.6rem;
+  /* Keeps assessment paragraphs inside a comfortable measure even when the
+     panel is wide. */
+  max-width: 68ch;
+}
+
+.ai-prose-ul,
+.ai-prose-ol {
+  margin: 0 0 0.6rem;
+  padding-left: 1.1rem;
+  max-width: 68ch;
+}
+
+.ai-prose-ul { list-style: disc; }
+.ai-prose-ol { list-style: decimal; }
+
+.ai-prose-li {
+  margin: 0.2rem 0;
+}
+
+.ai-prose-li::marker {
+  color: hsl(6 86% 39% / 0.55);
+}
+
+.ai-prose-strong {
+  font-weight: 600;
+  color: #000;
+}
+
+.ai-prose-code {
+  font-size: 0.8125rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: hsl(6 86% 39% / 0.07);
+}
+
+.ai-prose-link {
+  color: var(--brand-deep-red);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-prose-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.ai-prose-table th,
+.ai-prose-table td {
+  border: 1px solid var(--brand-border);
+  padding: 0.35rem 0.55rem;
+  text-align: left;
+}
+
+.ai-prose-table th {
+  background: var(--brand-warm-white);
+  font-weight: 600;
+}
+
+/* =====================================================================
+   STAGE HEADLINE
+   =====================================================================
+   The band at the top of a stage panel carrying that step's key figures.
+   It replaced a block that repeated the same four application fields on
+   every single step, which pushed each agent's actual finding below the
+   fold.
+   ===================================================================== */
+
+.headline-band {
+  background:
+    linear-gradient(180deg, hsl(6 86% 39% / 0.04) 0%, transparent 100%),
+    var(--brand-card-white);
+  border: 1px solid var(--brand-border);
+}
+
+/* =====================================================================
+   AMOUNT BASIS — the derivation behind the sanctionable figure
+   =====================================================================
+   The decision step used to print three figures side by side (requested,
+   sanctionable, ceiling) with no account of how any of them were reached,
+   and the ceiling shown was the 3.5x one even when the amount had actually
+   been capped at 3x. Officers read that as a contradiction.
+
+   So the panel now leads with the single amount and hides the arithmetic
+   behind one control. When opened, the derivation is spoken out a line at
+   a time — the appraisal agent working the number out in front of you,
+   rather than a table of results asserted all at once. This is motion
+   answering a person's action, which is the one case where it earns its
+   place on a credit desk.
+   ===================================================================== */
+
+.basis-panel {
+  animation: basisPanelOpen 380ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes basisPanelOpen {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Each line of the derivation lands as the agent reaches it. */
+.basis-step {
+  animation: basisStepIn 340ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes basisStepIn {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* The spine runs down the operator gutter and extends as far as the agent
+   has got, so the chain visibly grows rather than sitting there complete. */
+.basis-spine {
+  transform-origin: top;
+  transition: transform 460ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* Ledger total: the figure the whole chain was heading toward. */
+.basis-total {
+  animation: basisTotalLand 520ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes basisTotalLand {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.985); }
+  70%  { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* --- Speaking waveform -----------------------------------------------
+   Five bars beside the agent's name, live only while lines are still
+   landing. It stops the moment the agent has finished, so a settled panel
+   carries no ambient motion. */
+.basis-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.basis-wave-bar {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--brand-deep-red);
+  transform-origin: center;
+  transform: scaleY(0.25);
+}
+
+.basis-wave[data-speaking='true'] .basis-wave-bar {
+  animation: basisWave 900ms ease-in-out infinite;
+}
+
+.basis-wave-bar:nth-child(1) { animation-delay: 0ms; }
+.basis-wave-bar:nth-child(2) { animation-delay: 110ms; }
+.basis-wave-bar:nth-child(3) { animation-delay: 220ms; }
+.basis-wave-bar:nth-child(4) { animation-delay: 150ms; }
+.basis-wave-bar:nth-child(5) { animation-delay: 60ms; }
+
+@keyframes basisWave {
+  0%, 100% { transform: scaleY(0.22); }
+  50%      { transform: scaleY(1); }
+}
+
+/* The caption under the agent's name swaps as each line lands. Keyed on
+   the step index in React so it replays per line. */
+.basis-caption {
+  animation: basisCaptionIn 260ms ease-out both;
+}
+
+@keyframes basisCaptionIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .basis-panel,
+  .basis-step,
+  .basis-total,
+  .basis-caption,
+  .basis-wave[data-speaking='true'] .basis-wave-bar {
+    animation: none;
+  }
+  .basis-spine {
+    transition: none;
+  }
+  .basis-wave-bar {
+    transform: scaleY(0.5);
+  }
 }

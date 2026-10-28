@@ -16,7 +16,11 @@ export default {
     extend: {
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
-        display: ['DM Sans', 'system-ui', 'sans-serif'],
+        // `display` deliberately resolves to the same family as `sans`. The
+        // existing font-display class sites across the app keep working, but
+        // hierarchy now comes from weight and tracking rather than a second
+        // near-identical sans face. See the note in index.css.
+        display: ['Inter', 'system-ui', 'sans-serif'],
       },
       colors: {
         border: "hsl(var(--border))",

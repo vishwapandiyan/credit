@@ -19,7 +19,7 @@ from msme.agent_financial import analyze_financials
 from msme.agent_policy import apply_policy, load_policy
 from msme.agent_reconcile import investigate
 from msme.contracts import envelope_errors
-from msme.pipeline_status import stamp_pipeline
+from msme.pipeline_status import mark_stage_in_progress, stamp_pipeline
 from msme.store import get_store, now_iso
 
 
@@ -58,9 +58,21 @@ def refresh_coverage(case: dict) -> list[str]:
             # Calculate expected months from the loan period
             total_expected_months = 12  # Default assumption: 12 months expected
     
-    # Calculate completeness score
-    doc_completeness = (len(required_docs) - len(missing_docs)) / len(required_docs) if required_docs else 1.0
-    month_completeness = (total_expected_months - len(missing_months)) / total_expected_months if total_expected_months > 0 else 1.0
+    # Calculate completeness score.
+    #
+    # Both components are clamped to 0..1. Without the clamp the month term
+    # goes negative whenever `missing_months` holds more entries than the
+    # period expects — which happens readily once several bank statements are
+    # uploaded, because gaps are collected per document while
+    # total_expected_months describes the period only. That produced a real
+    # "-20% coverage" reading on a case with eleven documents attached.
+    def _ratio(present: int, expected: int) -> float:
+        if expected <= 0:
+            return 1.0
+        return max(0.0, min(1.0, present / expected))
+
+    doc_completeness = _ratio(len(required_docs) - len(missing_docs), len(required_docs))
+    month_completeness = _ratio(total_expected_months - len(missing_months), total_expected_months)
     overall_completeness = (doc_completeness * 0.6 + month_completeness * 0.4)  # Weighted average
     
     # Determine completeness flag
@@ -233,6 +245,20 @@ def _accept(case: dict, slot: str, result: dict) -> list[str]:
 async def _parallel_node(state: DeskState) -> DeskState:
     store = get_store()
     case = store.get(state["case_id"])
+    # Mark the three parallel stages in-progress and persist BEFORE the
+    # slow LLM-backed work below runs (which can legitimately take well
+    # over a minute under rate-limit retries/fallbacks) — this is what a
+    # concurrent GET /cases/{id} poll, made while this same POST /analyze
+    # request is still in flight, actually sees. Without this, the stored
+    # case shows nothing newer than "document_intelligence: complete"
+    # for the entire duration of this node, which is the real cause of
+    # the frontend appearing stuck until the whole analysis finishes.
+    mark_stage_in_progress(
+        case,
+        ["financial_analysis", "reconciliation", "cashflow_repayment"],
+        "Running now — financial analysis, reconciliation, and cash flow run together",
+    )
+    store.save(case)
     try:
         print(f"  ⏳ Starting parallel analysis for {case.get('business_name')}...")
         financial, reconciliation, cashflow = await asyncio.gather(
@@ -274,6 +300,8 @@ async def _parallel_node(state: DeskState) -> DeskState:
 async def _policy_node(state: DeskState) -> DeskState:
     store = get_store()
     case = store.get(state["case_id"])
+    mark_stage_in_progress(case, "credit_policy", "Evaluating policy rules")
+    store.save(case)
     try:
         # Run async policy agent
         case["policy_result"] = await apply_policy(case)
@@ -310,6 +338,8 @@ def _route_policy(state: DeskState) -> str:
 async def _cam_node(state: DeskState) -> DeskState:
     store = get_store()
     case = store.get(state["case_id"])
+    mark_stage_in_progress(case, "appraisal", "Drafting the credit appraisal memo")
+    store.save(case)
     # Run async CAM agent
     cam_result = await draft_cam(case)
     case.setdefault("cam_versions", []).append(cam_result)

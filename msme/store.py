@@ -164,6 +164,7 @@ class JsonCaseStore:
                 "tenure_months": item.get("tenure_months"),
                 "policy_version": item["policy_version"],
                 "created_at": item["created_at"],
+                "updated_at": _last_activity_at(item),
                 "decision": item.get("decision"),
             }
             for item in cases
@@ -282,6 +283,36 @@ class JsonCaseStore:
 
 def _empty_metrics() -> dict:
     return {}
+
+
+def _last_activity_at(case: dict) -> str:
+    """Timestamp of the last real change to a case.
+
+    There is no stored `updated_at` on the case document, and stamping one in
+    `save()` would be wrong: `GET /cases/{id}` appends to `access_log` and then
+    saves, so a mere read would masquerade as a change. Instead this derives
+    the value from timestamps the pipeline already maintains for genuine
+    mutations:
+
+      * `pipeline.updated_at` — rewritten by msme.pipeline_status whenever a
+        stage changes state.
+      * the newest `audit[].at` — appended for real actions only
+        (create_case, reextract, officer_decision, retention, ...). `access_log`
+        is a separate list and deliberately not consulted here.
+
+    Falls back to `created_at` so the key is always a usable ISO timestamp.
+    """
+    candidates = [case.get("created_at")]
+
+    pipeline_updated = (case.get("pipeline") or {}).get("updated_at")
+    if pipeline_updated:
+        candidates.append(pipeline_updated)
+
+    audit_entries = case.get("audit") or []
+    candidates.extend(entry.get("at") for entry in audit_entries if entry.get("at"))
+
+    # ISO-8601 UTC strings from now_iso() sort lexicographically.
+    return max((value for value in candidates if value), default=case.get("created_at") or "")
 
 
 _store: Optional[JsonCaseStore] = None

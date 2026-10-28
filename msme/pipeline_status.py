@@ -101,6 +101,74 @@ def stamp_pipeline(case: dict, halted: bool, stopped_at: str | None = None) -> d
     return case["pipeline"]
 
 
+def mark_stage_in_progress(case: dict, stage_name: str | list[str], detail: str = "") -> dict:
+    """Mark one or more stages as 'in_progress' and persist the pipeline
+    immediately, BEFORE the slow work for those stages (an LLM call,
+    possibly with retries) actually runs. This is what lets a concurrent
+    GET /cases/{id} poll — made while the triggering POST /analyze request
+    is still in flight on the server — see real, live progress instead of
+    only a final snapshot once the whole run completes.
+
+    Accepts a list when several stages genuinely run at once (financial
+    analysis, reconciliation, and cash flow all execute concurrently via
+    asyncio.gather in msme.orchestrator._parallel_node) — marking all
+    three in_progress together matches what is actually happening, rather
+    than fabricating a false sequential order between them.
+
+    Every stage BEFORE the earliest given stage_name is marked complete
+    (they already finished, since nodes run in order); every stage AFTER
+    the latest given stage_name stays "waiting". This never fabricates a
+    result for an in-progress stage itself — only its status (not its
+    data) is written early.
+    """
+    stage_names = [stage_name] if isinstance(stage_name, str) else list(stage_name)
+    document_count = len(case.get("documents") or [])
+    names_in_order = [name for name, _label in STEPS]
+    target_indices = {names_in_order.index(name) for name in stage_names}
+    earliest, latest = min(target_indices), max(target_indices)
+    stages = []
+    for index, (name, label) in enumerate(STEPS):
+        if index < earliest:
+            stages.append(_stage(name, label, "complete", _completed_detail(case, name, document_count)))
+        elif index in target_indices:
+            stages.append(_stage(name, label, "in_progress", detail or "Running now"))
+        elif earliest <= index <= latest:
+            # A stage strictly between two concurrently-running stages
+            # that was not itself listed (shouldn't normally happen given
+            # today's graph, but kept honest rather than assumed complete).
+            stages.append(_stage(name, label, "in_progress", detail or "Running now"))
+        else:
+            stages.append(_stage(name, label, "waiting", ""))
+    case["pipeline"] = {"updated_at": now_iso(), "stages": stages}
+    return case["pipeline"]
+
+
+def _completed_detail(case: dict, stage_name: str, document_count: int) -> str:
+    """Best-effort real detail text for a stage already known to be
+    complete when stamping an in-progress marker for a LATER stage.
+    Reuses whatever the case already has recorded; never invents a count
+    or figure that hasn't actually been computed yet.
+    """
+    if stage_name == "intake":
+        return "Case opened"
+    if stage_name == "document_intelligence":
+        return f"{document_count} documents extracted"
+    if stage_name == "financial_analysis":
+        metrics = ((case.get("financial") or {}).get("metrics") or [])
+        return f"{len(metrics)} metrics" if metrics else "Complete"
+    if stage_name == "reconciliation":
+        findings = ((case.get("reconciliation") or {}).get("findings") or [])
+        return findings[0]["evidence_status"] if findings else "Complete"
+    if stage_name == "cashflow_repayment":
+        return "DSCR and repayment scenarios are ready"
+    if stage_name == "credit_policy":
+        return case.get("policy_version") or "Complete"
+    if stage_name == "appraisal":
+        version = (case.get("cam_versions") or [{}])[-1].get("version")
+        return f"Draft CAM v{version}" if version else "Complete"
+    return ""
+
+
 def mark_decision(case: dict) -> None:
     decision = (case.get("decision") or {}).get("decision") or "recorded"
     pipeline = case.setdefault("pipeline", initial_pipeline())
