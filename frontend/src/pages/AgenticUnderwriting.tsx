@@ -40,6 +40,20 @@ import { AiNarrative } from '../components/pipeline/AiNarrative';
 import EvidencePanel, { EvidenceButton, type Finding } from '../components/EvidencePanel';
 import { useFindings, findingIdForFormula } from '../lib/useFindings';
 
+/**
+ * Exactly the extensions msme/agent_document.py::ingest_path dispatches on.
+ * Anything else lands in its `_unsupported file type` branch.
+ *
+ * Two bugs this fixes. The empty-state picker advertised `.html` and `.xml`,
+ * which the backend has no parser for — a file the picker let you choose and
+ * the pipeline then refused. And the "Add documents" control carried no accept
+ * at all, so the same dialog offered every file on disk from one button and a
+ * filtered list from the other.
+ *
+ * Kept as one constant so the two inputs cannot drift apart again.
+ */
+const UPLOAD_ACCEPT = '.pdf,.csv,.json,.xlsx,.xls,.png,.jpg,.jpeg,.webp';
+
 // Types - Backend aligned
 interface PipelineStage {
   name: string;
@@ -932,7 +946,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                         <input
                           type="file"
                           multiple
-                          accept=".pdf,.csv,.json,.html,.xml,.xlsx,.xls,.png,.jpg,.jpeg,.webp"
+                          accept={UPLOAD_ACCEPT}
                           className="hidden"
                           disabled={uploading}
                           onChange={(e) => handleDocumentUpload(e.target.files)}
@@ -1871,6 +1885,7 @@ export default function AgenticUnderwriting({ caseId, onBackToDashboard }: { cas
                                 <input
                                   type="file"
                                   multiple
+                                  accept={UPLOAD_ACCEPT}
                                   className="hidden"
                                   disabled={uploading}
                                   onChange={(e) => {
